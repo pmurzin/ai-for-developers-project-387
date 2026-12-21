@@ -302,6 +302,7 @@ mise run api:check
 .
 ├── .github/workflows/
 │   ├── ci.yml                # mise run check и Docker smoke на каждый push
+│   ├── opencode.yml          # агент OpenCode по командам /oc и /opencode в issue и PR
 │   ├── release-please.yml    # release PR, CHANGELOG.md, тег и GitHub Release на push в main
 │   └── hexlet-check.yml      # автоматические тесты Хекслета, не изменяется
 ├── api/                      # TypeSpec-контракт
@@ -333,7 +334,7 @@ mise run api:check
 ├── .golangci.yml
 ├── Dockerfile
 ├── compose.yaml
-├── opencode.json           # проектная MCP-конфигурация Railway (OAuth, без секретов в файле)
+├── opencode.json           # MCP Railway (OAuth, без секретов) и запрет external_directory вне репозитория
 ├── ogen.yaml
 ├── openapi-ts.config.ts
 ├── package.json
@@ -530,6 +531,23 @@ mise run build
 `.github/workflows/release-please.yml` запускается на push в `main` и использует `googleapis/release-please-action` v5.0.4 (закреплён по SHA) в basic-режиме с `release-type: go`, `token: secrets.GITHUB_TOKEN` и permissions `contents: write`, `issues: write`, `pull-requests: write`. Конфиги manifest-режима и version-файл не нужны: action создаёт release PR с корневым `CHANGELOG.md`, а после его merge — git-тег и GitHub Release. В changelog попадают видимые типы коммитов (`feat`, `fix`, `perf`, `revert`) и breaking changes; скрытые (`docs`, `chore`, `ci`, `test`, `style`, `build`) без breaking change релиз не инициируют. Для работы workflow в настройках репозитория включено «Allow GitHub Actions to create and approve pull requests»; PR-события от `GITHUB_TOKEN` могут требовать ручного одобрения workflow run. Docker-образ в registry не публикуется, `info.version` OpenAPI остаётся ручным.
 
 `.github/workflows/hexlet-check.yml` не изменяется и продолжает запускать автоматические тесты Хекслета.
+
+### Воркфлоу агента OpenCode
+
+`.github/workflows/opencode.yml` запускается по комментарию в issue или pull request и выполняет задачу из этого комментария. События ограничены `types: [created]`: `issue_comment` и `pull_request_review_comment`. Задание выполняется, только если комментарий оставил владелец репозитория (`pmurzin`) от имени пользователя, а текст начинается с команды `/oc` или `/opencode` (команда может стоять и после пробела). Комментарии ботов и других пользователей отсекаются условием `if` до шага с секретами, поэтому публичный репозиторий не тратит ключ модели на чужие вызовы. PR из форков не получают секреты: воркфлоу не запускается на `pull_request`.
+
+Набор команд вызова:
+
+- `/oc <задача>` — выполнить задачу из комментария;
+- `/opencode <задача>` — то же самое.
+
+Пример: `/oc explain this issue`.
+
+Воркфлоу ставит Node 24, OpenCode CLI закреплённой версии `@opencode/cli@2.6.6` и скиллы `mattpocock/skills` в `~/.agents/skills` (`to-spec`, `to-tickets`, `implement-spec` и другие). Настройки трекера и домена агент читает из `AGENTS.md` и `docs/agents/` в checkout. Модель — `opencode/deepseek-v4.1-flash`; ключ лежит в секрете `OPENCODE_API_KEY`. Отличие от локального запуска: на раннере агент работает в чистом окружении, поэтому скиллы устанавливаются в воркфлоу, а не берутся с машины разработчика.
+
+Задание получает права `contents: read`, `issues: write`, `pull-requests: write`. Комментарии и issue агент публикует через `GITHUB_TOKEN` (`GH_TOKEN`), поэтому его ответ не запускает воркфлоу повторно. Ветки, коммиты и PR уходят через fine-grained токен `AGENT_GITHUB_TOKEN` с правами только на Contents и Pull requests; `git push` использует его же через `actions/checkout`, а PR создаётся командой `GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create`. Коммиты подписаны `opencode-agent`, push и PR идут от владельца токена. У задания тайм-аут 12 минут, у шага агента 7 минут, а `concurrency` группирует запуски по номеру issue или PR и не отменяет уже идущий запуск. Вопросы агента запрещены через `OPENCODE_CONFIG_CONTENT`; `opencode.json` запрещает файловым инструментам выходить за пределы репозитория, кроме `~/.agents/skills/*`, откуда загружаются скиллы (оболочку это правило не ограничивает).
+
+Результаты: ответ появляется комментарием в issue или PR, а прогон — в Actions на странице [workflow `opencode`](https://github.com/pmurzin/ai-for-developers-project-387/actions/workflows/opencode.yml). Если агент меняет код, он открывает PR, и на него запускаются обычные CI и авторевью.
 
 Git-хуки настраиваются через `hk` (устанавливается автоматически при `mise install`):
 

@@ -38,8 +38,9 @@ Dev-процессы: `mise daemons status`, `mise daemons logs api`, `mise daem
 - `web/src/` — React + TypeScript + Vite + Mantine; `/book` — мастер выбора типа встречи, даты/времени, данных гостя и подтверждения с пустыми состояниями и fallback ошибок; `/organizer` — типы встреч и предстоящие встречи; `web/src/api/generated/` — сгенерированный hey-api SDK.
 - `e2e/` и `playwright.config.ts` — браузерные E2E-тесты Playwright (@playwright/test) против настоящего Go-сервера со встроенным фронтендом на `:18080`, без подмены API бронирования; сценарии бронирования и конфликта 60/30 минут.
 - `mise.toml` / `mise.lock` — инструменты, daemons и задачи; `hk.pkl` — Git-хуки; `.github/workflows/ci.yml` — CI (устанавливает Chromium для Playwright перед `mise run check`); `.github/workflows/release-please.yml` — release-please в basic-режиме (`release-type: go`, `googleapis/release-please-action` v5.0.4 по SHA) на push в `main`: ведёт корневой `CHANGELOG.md` в release PR и создаёт тег/GitHub Release, без manifest-конфигов и version-файла; `info.version` OpenAPI и Docker registry не затрагиваются.
+- `.github/workflows/opencode.yml` — агент OpenCode по командам `/oc` и `/opencode` в issue и PR: CLI `@opencode/cli@2.6.6`, модель `opencode/deepseek-v4.1-flash`, скиллы `mattpocock/skills` в `~/.agents/skills`, ответы через `GITHUB_TOKEN`, ветки и PR через `AGENT_GITHUB_TOKEN`; запускается только владельцем репозитория.
 - `docs/demo.cast` — короткая демо-запись asciinema v2, ссылка на неё — в разделе «Демо» README.
-- `opencode.json` — проектная MCP-конфигурация Railway (`https://mcp.railway.com`, OAuth в браузере без секретов в файле); деплой и ограничения хранения данных описаны в README.
+- `opencode.json` — MCP Railway (`https://mcp.railway.com`, OAuth в браузере без секретов в файле) и правило `external_directory`: файловым инструментам запрещён выход за репозиторий, кроме `~/.agents/skills/*`; деплой и ограничения хранения данных описаны в README.
 
 ## Правила
 
