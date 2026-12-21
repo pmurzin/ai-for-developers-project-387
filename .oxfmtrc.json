@@ -1,0 +1,8 @@
+{
+  "ignorePatterns": [
+    "**/*.md",
+    ".github/workflows/hexlet-check.yml",
+    "openapi/**",
+    "web/src/api/generated/**"
+  ]
+}

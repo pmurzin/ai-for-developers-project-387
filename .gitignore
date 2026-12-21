@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Build output
+web/dist/
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+bin/
+
+# Tests and coverage
+coverage/
+.vitest/
+*.tsbuildinfo
+test-results/
+playwright-report/
+blob-report/
+
+# Local env
+.env
+.env.*
+!.env.example
+mise.local.toml
+
+# Local agent configs and deploy credentials (OAuth tokens live outside the repo)
+.opencode/
+.render/
+.railway/
+opencode.local.*
+
+# OS
+.DS_Store

@@ -1,3 +1,9 @@
+# Workflows
+
+- `ci.yml` — `mise run check` и Docker smoke на каждый push.
+- `release-please.yml` — release-please в basic-режиме (`release-type: go`) на push в `main`: создаёт/обновляет release PR с корневым `CHANGELOG.md`, а после его merge — git-тег `vX.Y.Z` и GitHub Release. Конфиги manifest-режима и version-файл не используются; `info.version` OpenAPI меняется вручную и независимо от тега.
+- `hexlet-check.yml` — автоматические тесты Хекслета; не изменять и не переименовывать репозиторий.
+
 # Automatic tests
 
 After completing all the steps in the project, automatic tests will become available to you. Tests are run on each commit - once all tasks in the Hexlet interface are completed, make a commit, and the tests will run automatically.

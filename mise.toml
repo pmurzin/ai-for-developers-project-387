@@ -1,0 +1,177 @@
+[settings]
+experimental = true
+
+[tools]
+go = "1.27.5"
+node = "26.14.0"
+hk = "2.18.0"
+pitchfork = "2.39.0"
+golangci-lint = "2.16.0"
+arbitre = "3.1.0"
+shellcheck = "0.12.0"
+
+[env]
+_.path = ["node_modules/.bin", "web/node_modules/.bin"]
+PORT = "8080"
+
+[hooks]
+postinstall = "hk install --mise"
+
+[daemons.api]
+run = "exec go run ./cmd/server"
+ready_port = 8080
+
+[daemons.web]
+run = "exec npm run dev -w web"
+ready_port = 5173
+
+[tasks.setup]
+description = "Install frontend dependencies and the Playwright Chromium browser"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+npm ci
+npx playwright install chromium
+"""
+
+[tasks."hooks:install"]
+description = "Install Git hooks with hk"
+run = "hk install --mise"
+
+[tasks.dev]
+description = "Start API and web dev servers as daemons"
+daemons = ["api", "web"]
+
+[tasks."api:openapi"]
+description = "Compile TypeSpec to OpenAPI"
+run = "npm run api:openapi"
+
+[tasks."api:client"]
+description = "Generate the TypeScript SDK from OpenAPI"
+run = "npm run api:client"
+
+[tasks."api:generate"]
+description = "Generate OpenAPI, Go server, and TypeScript SDK"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+npm run api:generate
+go generate ./...
+"""
+
+[tasks."api:check"]
+description = "Verify generated API artifacts are up to date"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+npm run api:generate
+go generate ./...
+git diff --exit-code -- openapi internal/api/generated web/src/api/generated
+untracked="$(git ls-files --others --exclude-standard -- openapi/openapi.yaml internal/api/generated web/src/api/generated)"
+if [ -n "$untracked" ]; then
+  echo "Untracked generated files found:" >&2
+  echo "$untracked" >&2
+  exit 1
+fi
+"""
+
+[tasks.lint]
+description = "Run Go, TypeScript, and workflow linters"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+golangci-lint run
+npm run lint -w web
+arbitre
+"""
+
+[tasks."format:check"]
+description = "Check Go and TypeScript formatting"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+golangci-lint fmt --diff
+npm run format:check -w web
+"""
+
+[tasks.typecheck]
+description = "Type-check the frontend"
+run = "npm run typecheck -w web"
+
+[tasks.test]
+description = "Run Go (with race detector) and frontend tests"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+go test -race ./...
+npm run test -w web
+"""
+
+[tasks.build]
+description = "Build the frontend and Go server"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+npm run build -w web
+go build -o bin/server ./cmd/server
+"""
+
+[tasks.e2e]
+description = "Run browser E2E tests against the built Go server"
+run = "npm run e2e"
+
+[tasks.fix]
+description = "Apply automatic fixes with hk"
+run = "hk fix --all"
+
+[tasks.check]
+description = "Run codegen checks, lint, formatting, types, tests, and browser E2E"
+run = [
+  { task = "api:check" },
+  { tasks = ["format:check", "lint", "typecheck"] },
+  { task = "build" },
+  { task = "test" },
+  { task = "e2e" },
+]
+
+[tasks."docker:build"]
+description = "Build the Docker image"
+run = "docker build -t booking-calendar ."
+
+[tasks."docker:smoke"]
+description = "Build the image and smoke-test the container with a custom PORT"
+run = """
+{% raw %}#!/usr/bin/env bash
+set -euo pipefail
+docker build -t booking-calendar .
+container_port=10000
+cid="$(docker run -d --rm -e PORT="${container_port}" -p "127.0.0.1::${container_port}" booking-calendar)"
+trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+port="$(docker port "$cid" "${container_port}/tcp" | head -n 1)"
+port="${port##*:}"
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+curl -fsS "http://127.0.0.1:${port}/healthz"
+printf '\\n'
+curl -fsS "http://127.0.0.1:${port}/" | grep -q 'id="root"'
+curl -fsS "http://127.0.0.1:${port}/docs" | grep -q 'SwaggerUIBundle'
+curl -fsS "http://127.0.0.1:${port}/openapi.yaml" | grep -q 'openapi:'
+health=""
+for _ in $(seq 1 30); do
+  health="$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)"
+  if [ "$health" = "healthy" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ "$health" != "healthy" ]; then
+  echo "Container healthcheck failed: ${health:-unknown}" >&2
+  docker inspect --format '{{json .State.Health}}' "$cid" >&2 || true
+  exit 1
+fi
+echo "Docker smoke test passed on PORT=${container_port}"
+{% endraw %}"""

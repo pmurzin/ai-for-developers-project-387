@@ -1,0 +1,27 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  ["newlines"] = Builtins.newlines
+  ["trailing_whitespace"] = Builtins.trailing_whitespace
+  ["golangci_lint"] = Builtins.golangci_lint
+  ["golangci_lint_fmt"] = Builtins.golangci_lint_fmt
+  ["ox_lint"] = Builtins.ox_lint
+  ["oxfmt"] = Builtins.oxfmt
+  ["arbitre"] = Builtins.arbitre
+}
+
+hooks {
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] = Builtins.check_conventional_commit
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["check"] {
+        check = "mise run check"
+      }
+    }
+  }
+}

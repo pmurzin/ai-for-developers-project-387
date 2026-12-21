@@ -1,0 +1,23 @@
+{
+  "name": "booking-calendar",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "api:openapi": "tsp compile api",
+    "api:client": "openapi-ts",
+    "api:generate": "npm run api:openapi && npm run api:client",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "1.66.1",
+    "@typespec/compiler": "1.19.0",
+    "@typespec/http": "1.19.0",
+    "@typespec/openapi": "1.19.0",
+    "@typespec/openapi3": "1.19.0",
+    "typescript": "6.0.3"
+  }
+}
