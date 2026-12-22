@@ -361,7 +361,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
             setStep(STEP_GUEST);
             return;
           }
-          if (message.toLowerCase().includes("заметк")) {
+          if (message === GUEST_NOTE_TOO_LONG_MESSAGE || message === GUEST_NOTE_INVALID_MESSAGE) {
             setGuestErrors((previous) => ({ ...previous, note: message }));
             setStep(STEP_GUEST);
             return;

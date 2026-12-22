@@ -972,6 +972,15 @@ describe("Book guest and confirmation steps", () => {
 
     expect(await screen.findByText("Заметка содержит недопустимые символы")).toBeInTheDocument();
     expect(screen.getByLabelText("Заметка")).toHaveValue("Корректная заметка");
+
+    mockedCreateBooking.mockResolvedValue({
+      data: undefined,
+      error: { code: "VALIDATION_ERROR", message: "Заметка не должна превышать 500 символов" },
+    });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
+    expect(await screen.findByText("Заметка не должна превышать 500 символов")).toBeInTheDocument();
+    expect(screen.getByLabelText("Заметка")).toHaveValue("Корректная заметка");
   });
 
   it("treats a stale slot error as a conflict and refetches slots", async () => {
