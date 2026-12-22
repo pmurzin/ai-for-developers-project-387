@@ -27,6 +27,7 @@ type Booking struct {
 	End              time.Time
 	GuestName        string
 	GuestEmail       string
+	GuestNote        string
 	CreatedAt        time.Time
 }
 
@@ -41,4 +42,5 @@ type BookingInput struct {
 	Start         time.Time
 	GuestName     string
 	GuestEmail    string
+	GuestNote     string
 }

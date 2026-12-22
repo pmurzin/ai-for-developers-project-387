@@ -10,7 +10,11 @@ import (
 // CreateBooking validates guest data and atomically books a slot.
 func (h *Handler) CreateBooking(_ context.Context, req *api.CreateBookingRequest) (api.CreateBookingRes, error) {
 	now := h.clock().UTC()
-	guest, err := domain.ValidateGuestInput(req.GuestName, req.GuestEmail)
+	note := ""
+	if value, ok := req.GuestNote.Get(); ok {
+		note = value
+	}
+	guest, err := domain.ValidateGuestInput(req.GuestName, req.GuestEmail, note)
 	if err != nil {
 		return nil, err
 	}
@@ -19,6 +23,7 @@ func (h *Handler) CreateBooking(_ context.Context, req *api.CreateBookingRequest
 		Start:         req.Start,
 		GuestName:     guest.GuestName,
 		GuestEmail:    guest.GuestEmail,
+		GuestNote:     guest.GuestNote,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -43,7 +48,7 @@ func (h *Handler) ListBookings(_ context.Context, params api.ListBookingsParams)
 }
 
 func toAPIBooking(booking domain.Booking) api.Booking {
-	return api.Booking{
+	response := api.Booking{
 		ID:               booking.ID,
 		MeetingTypeId:    booking.MeetingTypeID,
 		MeetingTypeTitle: booking.MeetingTypeTitle,
@@ -53,4 +58,8 @@ func toAPIBooking(booking domain.Booking) api.Booking {
 		GuestEmail:       booking.GuestEmail,
 		CreatedAt:        booking.CreatedAt,
 	}
+	if booking.GuestNote != "" {
+		response.GuestNote = api.NewOptString(booking.GuestNote)
+	}
+	return response
 }

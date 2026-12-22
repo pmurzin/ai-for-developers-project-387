@@ -76,6 +76,7 @@ type Booking struct {
 	End              time.Time `json:"end"`
 	GuestName        string    `json:"guestName"`
 	GuestEmail       string    `json:"guestEmail"`
+	GuestNote        OptString `json:"guestNote"`
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
@@ -112,6 +113,11 @@ func (s *Booking) GetGuestName() string {
 // GetGuestEmail returns the value of GuestEmail.
 func (s *Booking) GetGuestEmail() string {
 	return s.GuestEmail
+}
+
+// GetGuestNote returns the value of GuestNote.
+func (s *Booking) GetGuestNote() OptString {
+	return s.GuestNote
 }
 
 // GetCreatedAt returns the value of CreatedAt.
@@ -154,6 +160,11 @@ func (s *Booking) SetGuestEmail(val string) {
 	s.GuestEmail = val
 }
 
+// SetGuestNote sets the value of GuestNote.
+func (s *Booking) SetGuestNote(val OptString) {
+	s.GuestNote = val
+}
+
 // SetCreatedAt sets the value of CreatedAt.
 func (s *Booking) SetCreatedAt(val time.Time) {
 	s.CreatedAt = val
@@ -184,6 +195,7 @@ type CreateBookingRequest struct {
 	Start         time.Time `json:"start"`
 	GuestName     string    `json:"guestName"`
 	GuestEmail    string    `json:"guestEmail"`
+	GuestNote     OptString `json:"guestNote"`
 }
 
 // GetMeetingTypeId returns the value of MeetingTypeId.
@@ -206,6 +218,11 @@ func (s *CreateBookingRequest) GetGuestEmail() string {
 	return s.GuestEmail
 }
 
+// GetGuestNote returns the value of GuestNote.
+func (s *CreateBookingRequest) GetGuestNote() OptString {
+	return s.GuestNote
+}
+
 // SetMeetingTypeId sets the value of MeetingTypeId.
 func (s *CreateBookingRequest) SetMeetingTypeId(val uuid.UUID) {
 	s.MeetingTypeId = val
@@ -224,6 +241,11 @@ func (s *CreateBookingRequest) SetGuestName(val string) {
 // SetGuestEmail sets the value of GuestEmail.
 func (s *CreateBookingRequest) SetGuestEmail(val string) {
 	s.GuestEmail = val
+}
+
+// SetGuestNote sets the value of GuestNote.
+func (s *CreateBookingRequest) SetGuestNote(val OptString) {
+	s.GuestNote = val
 }
 
 // Ref: #/components/schemas/CreateMeetingTypeRequest

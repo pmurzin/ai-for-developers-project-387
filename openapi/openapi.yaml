@@ -189,6 +189,9 @@ components:
           type: string
         guestEmail:
           type: string
+        guestNote:
+          type: string
+          maxLength: 500
         createdAt:
           type: string
           format: date-time
@@ -219,6 +222,9 @@ components:
           type: string
         guestEmail:
           type: string
+        guestNote:
+          type: string
+          maxLength: 500
     CreateMeetingTypeRequest:
       type: object
       required:

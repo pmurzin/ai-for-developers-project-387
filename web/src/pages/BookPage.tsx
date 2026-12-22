@@ -11,6 +11,7 @@ import {
   Stack,
   Stepper,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from "@mantine/core";
@@ -39,6 +40,7 @@ import {
 } from "../format";
 import { LoadErrorAlert } from "../LoadErrorAlert";
 import { extractApiErrorMessage, LOAD_ERROR_MESSAGE } from "../messages";
+import { GUEST_NOTE_TEXT_STYLE, normalizeGuestNote } from "../note";
 
 export const BOOK_LOAD_ERROR_MESSAGE = LOAD_ERROR_MESSAGE;
 export const SLOT_CONFLICT_MESSAGE = "Выбранное время уже занято";
@@ -57,6 +59,7 @@ type SlotsState =
 type GuestErrors = {
   name?: string;
   email?: string;
+  note?: string;
 };
 
 const STEP_TYPE = 0;
@@ -66,18 +69,24 @@ const STEP_CONFIRM = 3;
 
 const GUEST_NAME_LIMIT = 100;
 const GUEST_EMAIL_LIMIT = 254;
+const GUEST_NOTE_LIMIT = 500;
 const GUEST_NAME_REQUIRED_MESSAGE = "Укажите имя гостя";
 const GUEST_NAME_TOO_LONG_MESSAGE = "Имя гостя не должно превышать 100 символов";
 const GUEST_NAME_INVALID_MESSAGE = "Имя гостя содержит недопустимые символы";
 const GUEST_EMAIL_REQUIRED_MESSAGE = "Укажите email гостя";
 const GUEST_EMAIL_TOO_LONG_MESSAGE = "Email гостя не должен превышать 254 символа";
 const GUEST_EMAIL_INVALID_MESSAGE = "Укажите корректный email";
+const GUEST_NOTE_TOO_LONG_MESSAGE = "Заметка не должна превышать 500 символов";
+const GUEST_NOTE_INVALID_MESSAGE = "Заметка содержит недопустимые символы";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function hasControlChar(value: string): boolean {
+function hasControlChar(value: string, allowNewline = false): boolean {
   for (const char of value) {
     const code = char.codePointAt(0)!;
+    if (allowNewline && code === 0x0a) {
+      continue;
+    }
     if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
       return true;
     }
@@ -85,7 +94,7 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-function validateGuestFields(name: string, email: string): GuestErrors {
+function validateGuestFields(name: string, email: string, note: string): GuestErrors {
   const errors: GuestErrors = {};
   const trimmedName = name.trim();
   if (!trimmedName) {
@@ -103,6 +112,13 @@ function validateGuestFields(name: string, email: string): GuestErrors {
     errors.email = GUEST_EMAIL_TOO_LONG_MESSAGE;
   } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
     errors.email = GUEST_EMAIL_INVALID_MESSAGE;
+  }
+
+  const trimmedNote = normalizeGuestNote(note);
+  if ([...trimmedNote].length > GUEST_NOTE_LIMIT) {
+    errors.note = GUEST_NOTE_TOO_LONG_MESSAGE;
+  } else if (hasControlChar(trimmedNote, true)) {
+    errors.note = GUEST_NOTE_INVALID_MESSAGE;
   }
   return errors;
 }
@@ -178,6 +194,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
   const [conflict, setConflict] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
+  const [guestNote, setGuestNote] = useState("");
   const [guestErrors, setGuestErrors] = useState<GuestErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -239,6 +256,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
     resetSlots();
     setGuestName("");
     setGuestEmail("");
+    setGuestNote("");
     setGuestErrors({});
     setSubmitError(null);
     setSubmitting(false);
@@ -299,7 +317,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
   }
 
   function goToConfirmStep() {
-    const errors = validateGuestFields(guestName, guestEmail);
+    const errors = validateGuestFields(guestName, guestEmail, guestNote);
     setGuestErrors(errors);
     setSubmitError(null);
     if (Object.keys(errors).length > 0) {
@@ -314,6 +332,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
     }
     setSubmitting(true);
     setSubmitError(null);
+    const normalizedNote = normalizeGuestNote(guestNote);
     try {
       const result = await createBooking({
         body: {
@@ -321,6 +340,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
           start: selectedSlot.start,
           guestName: guestName.trim(),
           guestEmail: guestEmail.trim(),
+          ...(normalizedNote ? { guestNote: normalizedNote } : {}),
         },
       });
       if (result.error || !result.data) {
@@ -338,6 +358,11 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
           }
           if (message.toLowerCase().includes("email")) {
             setGuestErrors((previous) => ({ ...previous, email: message }));
+            setStep(STEP_GUEST);
+            return;
+          }
+          if (message === GUEST_NOTE_TOO_LONG_MESSAGE || message === GUEST_NOTE_INVALID_MESSAGE) {
+            setGuestErrors((previous) => ({ ...previous, note: message }));
             setStep(STEP_GUEST);
             return;
           }
@@ -369,6 +394,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
 
   const selectedDayDate = selectedDay ? `${selectedDay}T00:00:00Z` : null;
   const summaryTimeRange = selectedSlot ? formatUtcRange(selectedSlot.start, selectedSlot.end) : "";
+  const previewGuestNote = normalizeGuestNote(guestNote);
 
   return (
     <Stepper active={step} allowNextStepsSelect={false}>
@@ -528,6 +554,19 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
               setGuestErrors((previous) => ({ ...previous, email: undefined }));
             }}
           />
+          <Textarea
+            label="Заметка"
+            placeholder="Тема разговора или вопрос"
+            description="Необязательно, до 500 символов"
+            autosize
+            minRows={3}
+            value={guestNote}
+            error={guestErrors.note}
+            onChange={(event) => {
+              setGuestNote(event.currentTarget.value);
+              setGuestErrors((previous) => ({ ...previous, note: undefined }));
+            }}
+          />
 
           <Group justify="space-between">
             <Button variant="default" onClick={() => setStep(STEP_TIME)}>
@@ -549,6 +588,9 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
                   <Text>{formatUtcRange(booking.start, booking.end)}</Text>
                   <Text>{booking.guestName}</Text>
                   <Text>{booking.guestEmail}</Text>
+                  {booking.guestNote ? (
+                    <Text style={GUEST_NOTE_TEXT_STYLE}>{booking.guestNote}</Text>
+                  ) : null}
                 </Stack>
               </Alert>
               <Group>
@@ -565,6 +607,9 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
                 >
                   <Text>{guestName.trim()}</Text>
                   <Text>{guestEmail.trim()}</Text>
+                  {previewGuestNote ? (
+                    <Text style={GUEST_NOTE_TEXT_STYLE}>{previewGuestNote}</Text>
+                  ) : null}
                 </BookingSummary>
               ) : null}
 

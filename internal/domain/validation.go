@@ -17,6 +17,8 @@ const (
 	MaxGuestNameRunes = 100
 	// MaxGuestEmailRunes is the maximum allowed guest email length.
 	MaxGuestEmailRunes = 254
+	// MaxGuestNoteRunes is the maximum allowed guest note length.
+	MaxGuestNoteRunes = 500
 )
 
 // Validation messages shared by the contract and domain validation.
@@ -31,6 +33,8 @@ const (
 	MessageGuestEmailRequired  = "Укажите email гостя"
 	MessageGuestEmailTooLong   = "Email гостя не должен превышать 254 символа"
 	MessageGuestEmailInvalid   = "Укажите корректный email"
+	MessageGuestNoteTooLong    = "Заметка не должна превышать 500 символов"
+	MessageGuestNoteInvalid    = "Заметка содержит недопустимые символы"
 )
 
 // DurationValidationMessage returns the Russian duration validation message.
@@ -83,14 +87,22 @@ func ValidateMeetingTypeInput(title, description string, durationMinutes int) (M
 	}, nil
 }
 
+// NormalizeGuestNote trims edge whitespace and normalizes line endings to \n.
+func NormalizeGuestNote(note string) string {
+	note = strings.TrimSpace(note)
+	note = strings.ReplaceAll(note, "\r\n", "\n")
+	return strings.ReplaceAll(note, "\r", "\n")
+}
+
 // GuestInput is a validated and normalized guest input.
 type GuestInput struct {
 	GuestName  string
 	GuestEmail string
+	GuestNote  string
 }
 
-// ValidateGuestInput trims and validates guest name and email fields.
-func ValidateGuestInput(guestName, guestEmail string) (GuestInput, error) {
+// ValidateGuestInput trims and validates guest name, email and note fields.
+func ValidateGuestInput(guestName, guestEmail, guestNote string) (GuestInput, error) {
 	guestName = strings.TrimSpace(guestName)
 	if guestName == "" {
 		return GuestInput{}, NewValidationError(MessageGuestNameRequired)
@@ -120,8 +132,19 @@ func ValidateGuestInput(guestName, guestEmail string) (GuestInput, error) {
 		return GuestInput{}, NewValidationError(MessageGuestEmailInvalid)
 	}
 
+	note := NormalizeGuestNote(guestNote)
+	if utf8.RuneCountInString(note) > MaxGuestNoteRunes {
+		return GuestInput{}, NewValidationError(MessageGuestNoteTooLong)
+	}
+	for _, r := range note {
+		if unicode.IsControl(r) && r != '\n' {
+			return GuestInput{}, NewValidationError(MessageGuestNoteInvalid)
+		}
+	}
+
 	return GuestInput{
 		GuestName:  guestName,
 		GuestEmail: guestEmail,
+		GuestNote:  note,
 	}, nil
 }

@@ -66,6 +66,12 @@ func createBookingRequest(meetingTypeID uuid.UUID, start time.Time, name, email 
 	}
 }
 
+func createBookingRequestWithNote(meetingTypeID uuid.UUID, start time.Time, name, email, note string) *api.CreateBookingRequest {
+	req := createBookingRequest(meetingTypeID, start, name, email)
+	req.GuestNote = api.NewOptString(note)
+	return req
+}
+
 func bookSlot(t *testing.T, client *api.Client, meetingTypeID uuid.UUID, start time.Time, name, email string) *api.Booking {
 	t.Helper()
 	res, err := client.CreateBooking(context.Background(), createBookingRequest(meetingTypeID, start, name, email))
@@ -639,6 +645,215 @@ func TestCreateBookingConcurrentSameSlot(t *testing.T) {
 	}
 	if !bookings[0].Start.Equal(start) || !bookings[0].End.Equal(start.Add(30*time.Minute)) {
 		t.Fatalf("stored interval = %v-%v, want 10:00-10:30", bookings[0].Start, bookings[0].End)
+	}
+}
+
+func TestCreateBookingGuestNote(t *testing.T) {
+	server := newRealServer(t)
+	client := newClient(t, server)
+	meetingType := createMeetingTypeForBooking(t, client, "Консультация", 30)
+	start := time.Date(2026, time.December, 10, 10, 0, 0, 0, time.UTC)
+
+	t.Run("note is normalized and persisted", func(t *testing.T) {
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, start, "Иван", "ivan@example.com", "  Обсудить запуск\r\nВопросы  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != "Обсудить запуск\nВопросы" {
+			t.Fatalf("GuestNote = %+v, want normalized note", created.GuestNote)
+		}
+
+		upcoming := listBookings(t, client, boolPtr(true))
+		if len(upcoming) != 1 || !upcoming[0].GuestNote.Set || upcoming[0].GuestNote.Value != "Обсудить запуск\nВопросы" {
+			t.Fatalf("upcoming = %+v, want booking with normalized note", upcoming)
+		}
+	})
+
+	t.Run("blank note is absent", func(t *testing.T) {
+		blankStart := time.Date(2026, time.December, 10, 11, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, blankStart, "Мария", "maria@example.com", "  \r\n  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if created.GuestNote.Set {
+			t.Fatalf("GuestNote = %+v, want absent", created.GuestNote)
+		}
+	})
+
+	t.Run("invalid note is rejected without booking", func(t *testing.T) {
+		invalidStart := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+		tests := []struct {
+			name    string
+			note    string
+			message string
+		}{
+			{name: "too long", note: strings.Repeat("я", 501), message: "Заметка не должна превышать 500 символов"},
+			{name: "control character", note: "Первая\tВторая", message: "Заметка содержит недопустимые символы"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+					meetingType.ID, invalidStart, "Пётр", "petr@example.com", tt.note,
+				))
+				if err != nil {
+					t.Fatalf("CreateBooking: %v", err)
+				}
+				assertBookingAPIError(t, res, http.StatusBadRequest, api.ErrorCodeVALIDATIONERROR, tt.message)
+			})
+		}
+	})
+
+	t.Run("length limit applies after trimming and line ending normalization", func(t *testing.T) {
+		boundaryStart := time.Date(2026, time.December, 10, 13, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, boundaryStart, "Ольга", "olga@example.com", "  "+strings.Repeat("я", 500)+"  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != strings.Repeat("я", 500) {
+			t.Fatalf("GuestNote = %+v, want trimmed 500-rune note", created.GuestNote)
+		}
+
+		crlfStart := time.Date(2026, time.December, 10, 13, 30, 0, 0, time.UTC)
+		crlfNote := strings.Repeat("а\r\n", 250)
+		wantCRLFNote := strings.TrimSpace(strings.ReplaceAll(crlfNote, "\r\n", "\n"))
+		res, err = client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, crlfStart, "Павел", "pavel@example.com", crlfNote,
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok = res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != wantCRLFNote {
+			t.Fatalf("GuestNote = %+v, want normalized CRLF note", created.GuestNote)
+		}
+	})
+
+	t.Run("whitespace-only note longer than 500 is absent", func(t *testing.T) {
+		blankStart := time.Date(2026, time.December, 10, 14, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, blankStart, "Светлана", "svetlana@example.com", strings.Repeat(" ", 600),
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if created.GuestNote.Set {
+			t.Fatalf("GuestNote = %+v, want absent", created.GuestNote)
+		}
+	})
+
+	t.Run("conflict with note does not create second booking", func(t *testing.T) {
+		before := len(listBookings(t, client, boolPtr(true)))
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, start, "Второй", "second@example.com", "Вторая заметка",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		assertBookingAPIError(t, res, http.StatusConflict, api.ErrorCodeSLOTTAKEN, "Выбранное время уже занято")
+
+		upcoming := listBookings(t, client, boolPtr(true))
+		if len(upcoming) != before {
+			t.Fatalf("len(upcoming) = %d, want %d (only valid bookings)", len(upcoming), before)
+		}
+		for _, booking := range upcoming {
+			if booking.GuestNote.Set && booking.GuestNote.Value == "Вторая заметка" {
+				t.Fatalf("conflicting note was stored: %+v", booking)
+			}
+		}
+	})
+}
+
+func TestCreateBookingConflictWithNotePreservesFirstBooking(t *testing.T) {
+	server := newRealServer(t)
+	client := newClient(t, server)
+	meetingType := createMeetingTypeForBooking(t, client, "Консультация", 30)
+	start := time.Date(2026, time.December, 10, 10, 0, 0, 0, time.UTC)
+
+	res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+		meetingType.ID, start, "Первый гость", "first@example.com", "  Первая заметка\r\nВторая строка  ",
+	))
+	if err != nil {
+		t.Fatalf("CreateBooking: %v", err)
+	}
+	first, ok := res.(*api.Booking)
+	if !ok {
+		t.Fatalf("response = %T, want *api.Booking", res)
+	}
+	if !first.GuestNote.Set || first.GuestNote.Value != "Первая заметка\nВторая строка" {
+		t.Fatalf("first GuestNote = %+v, want normalized note", first.GuestNote)
+	}
+
+	res, err = client.CreateBooking(context.Background(), createBookingRequestWithNote(
+		meetingType.ID, start, "Второй гость", "second@example.com", "Заметка второго гостя",
+	))
+	if err != nil {
+		t.Fatalf("CreateBooking: %v", err)
+	}
+	assertBookingAPIError(t, res, http.StatusConflict, api.ErrorCodeSLOTTAKEN, "Выбранное время уже занято")
+
+	status, _, payload := rawRequest(t, http.MethodGet, server.URL+"/api/v1/bookings?upcoming=true", "")
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/v1/bookings?upcoming=true status = %d, want 200", status)
+	}
+	list := rawJSONObject(t, payload)
+	assertExactKeys(t, list, "items")
+	items, ok := list["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("upcoming items = %v, want only the first booking", list["items"])
+	}
+	booking, ok := items[0].(map[string]any)
+	if !ok {
+		t.Fatalf("booking = %T, want object", items[0])
+	}
+	assertExactKeys(t, booking,
+		"id",
+		"meetingTypeId",
+		"meetingTypeTitle",
+		"start",
+		"end",
+		"guestName",
+		"guestEmail",
+		"guestNote",
+		"createdAt",
+	)
+	if booking["id"] != first.ID.String() ||
+		booking["meetingTypeId"] != meetingType.ID.String() ||
+		booking["meetingTypeTitle"] != "Консультация" ||
+		booking["start"] != "2026-12-10T10:00:00Z" ||
+		booking["end"] != "2026-12-10T10:30:00Z" ||
+		booking["guestName"] != "Первый гость" ||
+		booking["guestEmail"] != "first@example.com" ||
+		booking["guestNote"] != "Первая заметка\nВторая строка" ||
+		booking["createdAt"] != "2026-12-09T10:00:00Z" {
+		t.Fatalf("first booking changed after conflict: %v", booking)
+	}
+	if strings.Contains(string(payload), "Заметка второго гостя") {
+		t.Fatalf("second guest note leaked into upcoming bookings: %s", payload)
 	}
 }
 

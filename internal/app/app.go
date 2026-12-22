@@ -25,10 +25,11 @@ func New(handler api.Handler, staticFS fs.FS, logger *slog.Logger) (http.Handler
 		return nil, fmt.Errorf("create API server: %w", err)
 	}
 
+	apiWithGuestNoteNormalization := normalizeGuestNoteRequest(apiServer)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", apiServer)
-	mux.Handle("/api", apiServer)
-	mux.Handle("/api/", apiServer)
+	mux.Handle("/api", apiWithGuestNoteNormalization)
+	mux.Handle("/api/", apiWithGuestNoteNormalization)
 	mux.HandleFunc("/docs", docsHandler)
 	mux.HandleFunc("/openapi.yaml", openAPISpecHandler)
 	mux.Handle("/", staticHandler(staticFS))

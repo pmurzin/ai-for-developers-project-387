@@ -162,12 +162,18 @@ func (s *Booking) encodeFields(e *jx.Encoder) {
 		e.Str(s.GuestEmail)
 	}
 	{
+		if s.GuestNote.Set {
+			e.FieldStart("guestNote")
+			s.GuestNote.Encode(e)
+		}
+	}
+	{
 		e.FieldStart("createdAt")
 		json.EncodeDateTime(e, s.CreatedAt)
 	}
 }
 
-var jsonFieldsNameOfBooking = [8]string{
+var jsonFieldsNameOfBooking = [9]string{
 	0: "id",
 	1: "meetingTypeId",
 	2: "meetingTypeTitle",
@@ -175,7 +181,8 @@ var jsonFieldsNameOfBooking = [8]string{
 	4: "end",
 	5: "guestName",
 	6: "guestEmail",
-	7: "createdAt",
+	7: "guestNote",
+	8: "createdAt",
 }
 
 // Decode decodes Booking from json.
@@ -183,7 +190,7 @@ func (s *Booking) Decode(d *jx.Decoder) error {
 	if s == nil {
 		return errors.New("invalid: unable to decode Booking to nil")
 	}
-	var requiredBitSet [1]uint8
+	var requiredBitSet [2]uint8
 
 	if err := d.ObjBytes(func(d *jx.Decoder, k []byte) error {
 		switch string(k) {
@@ -271,8 +278,18 @@ func (s *Booking) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"guestEmail\"")
 			}
+		case "guestNote":
+			if err := func() error {
+				s.GuestNote.Reset()
+				if err := s.GuestNote.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"guestNote\"")
+			}
 		case "createdAt":
-			requiredBitSet[0] |= 1 << 7
+			requiredBitSet[1] |= 1 << 0
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.CreatedAt = v
@@ -292,8 +309,9 @@ func (s *Booking) Decode(d *jx.Decoder) error {
 	}
 	// Validate required fields.
 	var failures []validate.FieldError
-	for i, mask := range [1]uint8{
-		0b11111111,
+	for i, mask := range [2]uint8{
+		0b01111111,
+		0b00000001,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -470,13 +488,20 @@ func (s *CreateBookingRequest) encodeFields(e *jx.Encoder) {
 		e.FieldStart("guestEmail")
 		e.Str(s.GuestEmail)
 	}
+	{
+		if s.GuestNote.Set {
+			e.FieldStart("guestNote")
+			s.GuestNote.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfCreateBookingRequest = [4]string{
+var jsonFieldsNameOfCreateBookingRequest = [5]string{
 	0: "meetingTypeId",
 	1: "start",
 	2: "guestName",
 	3: "guestEmail",
+	4: "guestNote",
 }
 
 // Decode decodes CreateBookingRequest from json.
@@ -535,6 +560,16 @@ func (s *CreateBookingRequest) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"guestEmail\"")
+			}
+		case "guestNote":
+			if err := func() error {
+				s.GuestNote.Reset()
+				if err := s.GuestNote.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"guestNote\"")
 			}
 		default:
 			return d.Skip()
@@ -1168,6 +1203,48 @@ func (s *MeetingTypeList) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *MeetingTypeList) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes string as json.
+func (o OptString) Encode(e *jx.Encoder) {
+	if !o.Set {
+		return
+	}
+	e.Str(string(o.Value))
+}
+
+// Decode decodes string from json.
+func (o *OptString) Decode(d *jx.Decoder) error {
+	if o == nil {
+		return errors.New("invalid: unable to decode OptString to nil")
+	}
+	o.Set = true
+	v, err := d.Str()
+	if err != nil {
+		return err
+	}
+	o.Value = string(v)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s OptString) MarshalJSON() ([]byte, error) {
+	if !s.Set {
+		return []byte("null"), nil
+	}
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *OptString) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*s = OptString{}
+		return nil
+	}
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

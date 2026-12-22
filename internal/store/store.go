@@ -98,6 +98,7 @@ func (s *Store) CreateBooking(input domain.BookingInput, now time.Time) (domain.
 		End:              candidate.End,
 		GuestName:        input.GuestName,
 		GuestEmail:       input.GuestEmail,
+		GuestNote:        input.GuestNote,
 		CreatedAt:        now,
 	}
 	s.bookings[booking.ID] = booking

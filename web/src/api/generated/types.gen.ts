@@ -17,6 +17,7 @@ export type Booking = {
     end: string;
     guestName: string;
     guestEmail: string;
+    guestNote?: string;
     createdAt: string;
 };
 
@@ -29,6 +30,7 @@ export type CreateBookingRequest = {
     start: string;
     guestName: string;
     guestEmail: string;
+    guestNote?: string;
 };
 
 export type CreateMeetingTypeRequest = {
