@@ -788,6 +788,75 @@ func TestCreateBookingGuestNote(t *testing.T) {
 	})
 }
 
+func TestCreateBookingConflictWithNotePreservesFirstBooking(t *testing.T) {
+	server := newRealServer(t)
+	client := newClient(t, server)
+	meetingType := createMeetingTypeForBooking(t, client, "Консультация", 30)
+	start := time.Date(2026, time.December, 10, 10, 0, 0, 0, time.UTC)
+
+	res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+		meetingType.ID, start, "Первый гость", "first@example.com", "  Первая заметка\r\nВторая строка  ",
+	))
+	if err != nil {
+		t.Fatalf("CreateBooking: %v", err)
+	}
+	first, ok := res.(*api.Booking)
+	if !ok {
+		t.Fatalf("response = %T, want *api.Booking", res)
+	}
+	if !first.GuestNote.Set || first.GuestNote.Value != "Первая заметка\nВторая строка" {
+		t.Fatalf("first GuestNote = %+v, want normalized note", first.GuestNote)
+	}
+
+	res, err = client.CreateBooking(context.Background(), createBookingRequestWithNote(
+		meetingType.ID, start, "Второй гость", "second@example.com", "Заметка второго гостя",
+	))
+	if err != nil {
+		t.Fatalf("CreateBooking: %v", err)
+	}
+	assertBookingAPIError(t, res, http.StatusConflict, api.ErrorCodeSLOTTAKEN, "Выбранное время уже занято")
+
+	status, _, payload := rawRequest(t, http.MethodGet, server.URL+"/api/v1/bookings?upcoming=true", "")
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/v1/bookings?upcoming=true status = %d, want 200", status)
+	}
+	list := rawJSONObject(t, payload)
+	assertExactKeys(t, list, "items")
+	items, ok := list["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("upcoming items = %v, want only the first booking", list["items"])
+	}
+	booking, ok := items[0].(map[string]any)
+	if !ok {
+		t.Fatalf("booking = %T, want object", items[0])
+	}
+	assertExactKeys(t, booking,
+		"id",
+		"meetingTypeId",
+		"meetingTypeTitle",
+		"start",
+		"end",
+		"guestName",
+		"guestEmail",
+		"guestNote",
+		"createdAt",
+	)
+	if booking["id"] != first.ID.String() ||
+		booking["meetingTypeId"] != meetingType.ID.String() ||
+		booking["meetingTypeTitle"] != "Консультация" ||
+		booking["start"] != "2026-12-10T10:00:00Z" ||
+		booking["end"] != "2026-12-10T10:30:00Z" ||
+		booking["guestName"] != "Первый гость" ||
+		booking["guestEmail"] != "first@example.com" ||
+		booking["guestNote"] != "Первая заметка\nВторая строка" ||
+		booking["createdAt"] != "2026-12-09T10:00:00Z" {
+		t.Fatalf("first booking changed after conflict: %v", booking)
+	}
+	if strings.Contains(string(payload), "Заметка второго гостя") {
+		t.Fatalf("second guest note leaked into upcoming bookings: %s", payload)
+	}
+}
+
 func TestListBookingsUpcomingAndSorting(t *testing.T) {
 	clock := &mutableClock{now: fixedNow}
 	server := newServerWithClock(t, clock)
