@@ -94,8 +94,8 @@ type GuestInput struct {
 	GuestNote  string
 }
 
-// ValidateGuestInput trims and validates guest name, email and optional note fields.
-func ValidateGuestInput(guestName, guestEmail string, guestNote ...string) (GuestInput, error) {
+// ValidateGuestInput trims and validates guest name, email and note fields.
+func ValidateGuestInput(guestName, guestEmail, guestNote string) (GuestInput, error) {
 	guestName = strings.TrimSpace(guestName)
 	if guestName == "" {
 		return GuestInput{}, NewValidationError(MessageGuestNameRequired)
@@ -125,18 +125,15 @@ func ValidateGuestInput(guestName, guestEmail string, guestNote ...string) (Gues
 		return GuestInput{}, NewValidationError(MessageGuestEmailInvalid)
 	}
 
-	note := ""
-	if len(guestNote) > 0 {
-		note = strings.TrimSpace(guestNote[0])
-		note = strings.ReplaceAll(note, "\r\n", "\n")
-		note = strings.ReplaceAll(note, "\r", "\n")
-		if utf8.RuneCountInString(note) > MaxGuestNoteRunes {
-			return GuestInput{}, NewValidationError(MessageGuestNoteTooLong)
-		}
-		for _, r := range note {
-			if unicode.IsControl(r) && r != '\n' {
-				return GuestInput{}, NewValidationError(MessageGuestNoteInvalid)
-			}
+	note := strings.TrimSpace(guestNote)
+	note = strings.ReplaceAll(note, "\r\n", "\n")
+	note = strings.ReplaceAll(note, "\r", "\n")
+	if utf8.RuneCountInString(note) > MaxGuestNoteRunes {
+		return GuestInput{}, NewValidationError(MessageGuestNoteTooLong)
+	}
+	for _, r := range note {
+		if unicode.IsControl(r) && r != '\n' {
+			return GuestInput{}, NewValidationError(MessageGuestNoteInvalid)
 		}
 	}
 

@@ -188,14 +188,16 @@ test("guest adds a note and organizer sees it with line breaks", async ({ page }
   await page.getByRole("button", { name: `${day.slotTime} UTC`, exact: true }).click();
   await goToConfirmStep(page, guestName, guestEmail, guestNote);
 
-  await expect(page.getByText("Обсудить запуск проекта")).toBeVisible();
-  await expect(page.getByText("Второй вопрос")).toBeVisible();
+  const previewNote = page.locator("p").filter({ hasText: "Обсудить запуск проекта" });
+  await expect(previewNote).toHaveCount(1);
+  expect(await previewNote.textContent()).toBe(guestNote);
   await page.getByRole("button", { name: "Подтвердить запись" }).click();
 
   const confirmation = page.getByRole("alert").filter({ hasText: "Бронь подтверждена" });
   await expect(confirmation).toBeVisible();
-  await expect(confirmation).toContainText("Обсудить запуск проекта");
-  await expect(confirmation).toContainText("Второй вопрос");
+  const confirmationNote = confirmation.locator("p").filter({ hasText: "Обсудить запуск проекта" });
+  await expect(confirmationNote).toHaveCount(1);
+  expect(await confirmationNote.textContent()).toBe(guestNote);
 
   await page.goto("/organizer");
   await page.getByRole("tab", { name: "Предстоящие встречи" }).click();

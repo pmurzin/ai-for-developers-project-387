@@ -29,6 +29,7 @@ import {
 import { formatUtcClock, formatUtcDate } from "../format";
 import { LoadErrorAlert } from "../LoadErrorAlert";
 import { extractApiErrorMessage, LOAD_ERROR_MESSAGE } from "../messages";
+import { GUEST_NOTE_TEXT_STYLE } from "../note";
 
 export const ORGANIZER_LOAD_ERROR_MESSAGE = LOAD_ERROR_MESSAGE;
 export const EMPTY_TYPES_MESSAGE =
@@ -397,11 +398,7 @@ export function OrganizerPage() {
                                 <Text
                                   size="sm"
                                   c="dimmed"
-                                  style={{
-                                    whiteSpace: "pre-wrap",
-                                    overflowWrap: "anywhere",
-                                    maxWidth: "24rem",
-                                  }}
+                                  style={{ ...GUEST_NOTE_TEXT_STYLE, maxWidth: "24rem" }}
                                 >
                                   {booking.guestNote}
                                 </Text>

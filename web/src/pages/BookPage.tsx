@@ -40,6 +40,7 @@ import {
 } from "../format";
 import { LoadErrorAlert } from "../LoadErrorAlert";
 import { extractApiErrorMessage, LOAD_ERROR_MESSAGE } from "../messages";
+import { GUEST_NOTE_TEXT_STYLE, normalizeGuestNote } from "../note";
 
 export const BOOK_LOAD_ERROR_MESSAGE = LOAD_ERROR_MESSAGE;
 export const SLOT_CONFLICT_MESSAGE = "Выбранное время уже занято";
@@ -91,10 +92,6 @@ function hasControlChar(value: string, allowNewline = false): boolean {
     }
   }
   return false;
-}
-
-function normalizeGuestNote(value: string): string {
-  return value.replace(/\r\n?/g, "\n").trim();
 }
 
 function validateGuestFields(name: string, email: string, note: string): GuestErrors {
@@ -592,9 +589,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
                   <Text>{booking.guestName}</Text>
                   <Text>{booking.guestEmail}</Text>
                   {booking.guestNote ? (
-                    <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                      {booking.guestNote}
-                    </Text>
+                    <Text style={GUEST_NOTE_TEXT_STYLE}>{booking.guestNote}</Text>
                   ) : null}
                 </Stack>
               </Alert>
@@ -613,9 +608,7 @@ function BookingWizard({ profile, items }: BookingWizardProps) {
                   <Text>{guestName.trim()}</Text>
                   <Text>{guestEmail.trim()}</Text>
                   {previewGuestNote ? (
-                    <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                      {previewGuestNote}
-                    </Text>
+                    <Text style={GUEST_NOTE_TEXT_STYLE}>{previewGuestNote}</Text>
                   ) : null}
                 </BookingSummary>
               ) : null}
