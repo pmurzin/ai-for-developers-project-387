@@ -16,6 +16,9 @@ test-results/
 playwright-report/
 blob-report/
 
+# Generated audit reports (stored as workflow artifacts, never committed)
+reports/
+
 # Local env
 .env
 .env.*
