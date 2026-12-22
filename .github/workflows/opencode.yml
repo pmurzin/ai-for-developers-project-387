@@ -50,18 +50,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           IS_PR: ${{ github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request != null }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          echo "allowed=true" >> "$GITHUB_OUTPUT"
-          echo "used=0" >> "$GITHUB_OUTPUT"
+          {
+            echo "allowed=true"
+            echo "used=0"
+            echo "head_sha=$HEAD_SHA"
+          } >> "$GITHUB_OUTPUT"
           if [ "$IS_PR" != "true" ]; then
             exit 0
           fi
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
           limit="$OPENCODE_PR_ATTEMPTS_LIMIT"
           previous="$(gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/actions/workflows/opencode.yml/runs?per_page=100" \
             | jq -r --arg title "opencode #$NUMBER" --arg current "$GITHUB_RUN_ID" \
-              '[.[][] | select(.display_title == $title and (.id | tostring) != $current and .conclusion != "skipped") | .run_attempt] | add // 0')"
+              '[.[] | .workflow_runs[] | select(.display_title == $title and (.id | tostring) != $current and .conclusion != "skipped") | .run_attempt] | add // 0')"
           used=$((previous + GITHUB_RUN_ATTEMPT))
           echo "used=$used" >> "$GITHUB_OUTPUT"
           if [ "$used" -gt "$limit" ]; then
@@ -161,7 +167,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ steps.budget.outputs.head_sha || github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BUDGET_ALLOWED: ${{ steps.budget.outputs.allowed }}
           AGENT_OUTCOME: ${{ steps.agent.outcome }}
