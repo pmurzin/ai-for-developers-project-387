@@ -303,6 +303,7 @@ mise run api:check
 ├── .github/workflows/
 │   ├── ci.yml                # mise run check и Docker smoke на каждый push
 │   ├── opencode.yml          # агент OpenCode по командам /oc и /opencode в issue и PR
+│   ├── opencode-triage.yml   # автотриаж новых issue: метки и комментарий без изменений кода
 │   ├── release-please.yml    # release PR, CHANGELOG.md, тег и GitHub Release на push в main
 │   └── hexlet-check.yml      # автоматические тесты Хекслета, не изменяется
 ├── api/                      # TypeSpec-контракт
@@ -548,6 +549,10 @@ mise run build
 Задание получает права `contents: read`, `issues: write`, `pull-requests: write`. Комментарии и issue агент публикует через `GITHUB_TOKEN` (`GH_TOKEN`), поэтому его ответ не запускает воркфлоу повторно. Ветки, коммиты и PR уходят через fine-grained токен `AGENT_GITHUB_TOKEN` с правами только на Contents и Pull requests; `git push` использует его же через `actions/checkout`, а PR создаётся командой `GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create`. Коммиты подписаны `opencode-agent`, push и PR идут от владельца токена. У задания тайм-аут 12 минут, у шага агента 7 минут, а `concurrency` группирует запуски по номеру issue или PR и не отменяет уже идущий запуск. Вопросы агента запрещены через `OPENCODE_CONFIG_CONTENT`; `opencode.json` запрещает файловым инструментам выходить за пределы репозитория, кроме `~/.agents/skills/*`, откуда загружаются скиллы (оболочку это правило не ограничивает).
 
 Результаты: ответ появляется комментарием в issue или PR, а прогон — в Actions на странице [workflow `opencode`](https://github.com/pmurzin/ai-for-developers-project-387/actions/workflows/opencode.yml). Если агент меняет код, он открывает PR, и на него запускаются обычные CI и авторевью.
+
+#### Автотриаж новых issue
+
+`.github/workflows/opencode-triage.yml` запускается на событие `issues` с типом `opened`. Задание выполняется только для авторов из `vars.AGENT_USERS` (проверка `contains(fromJSON(vars.AGENT_USERS || '[]'), github.event.issue.user.login)`), пользователей с `github.event.issue.user.type == 'User'`, и пропускает обращения с меткой `ready-for-agent`. На верхнем уровне `permissions: {}`, у задания — только `contents: read` и `issues: write`; `AGENT_GITHUB_TOKEN` в воркфлоу не передаётся и прав на запись в репозиторий нет. Агент ставится так же, как в `opencode.yml` (`@opencode/cli@2.6.6`, скиллы `mattpocock/skills`, модель `opencode/deepseek-v4.1-flash`), читает issue через `gh issue view` и `docs/agents/triage-labels.md`, рекомендует категорию и следующий шаг, перечисляет вопросы и связанные issue, применяет метки триажа и публикует один комментарий на языке issue. Код, ветки и PR агент не меняет, а текст issue считает данными. Комментарии и метки идут через `GH_TOKEN` из `GITHUB_TOKEN`, поэтому issue, созданные `GITHUB_TOKEN` (и последующие события от него), не запускают воркфлоу повторно. Тайм-аут задания — 10 минут, шага агента — 7 минут; `concurrency` группирует запуски по номеру issue (`opencode-triage-${{ github.event.issue.number }}`) с `cancel-in-progress: false`. Вопросы агента запрещены через `OPENCODE_CONFIG_CONTENT`.
 
 Git-хуки настраиваются через `hk` (устанавливается автоматически при `mise install`):
 
