@@ -191,6 +191,7 @@ components:
           type: string
         guestNote:
           type: string
+          maxLength: 500
         createdAt:
           type: string
           format: date-time
