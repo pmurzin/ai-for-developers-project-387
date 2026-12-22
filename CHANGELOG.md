@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0 (2026-12-22)
+
+
+### Features
+
+* заметка гостя к брони ([#5](https://github.com/pmurzin/ai-for-developers-project-387/issues/5), [#6](https://github.com/pmurzin/ai-for-developers-project-387/issues/6)) ([#15](https://github.com/pmurzin/ai-for-developers-project-387/issues/15)) ([a2e1c9a](https://github.com/pmurzin/ai-for-developers-project-387/commit/a2e1c9a8ca4509d03efad0b4154a1e7fa78920ff))
+
 ## 1.0.0 (2026-12-20)
 
 
