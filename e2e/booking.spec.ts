@@ -112,12 +112,20 @@ async function selectDayWithSlot(page: Page, preferredSlotTime?: string): Promis
   throw new Error(`No enabled day${wanted} found in the booking window`);
 }
 
-async function goToConfirmStep(page: Page, guestName: string, guestEmail: string): Promise<void> {
+async function goToConfirmStep(
+  page: Page,
+  guestName: string,
+  guestEmail: string,
+  guestNote?: string,
+): Promise<void> {
   await expect(page.getByRole("button", { name: /^\d{2}:\d{2} UTC$/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Далее" }).click();
   await expect(page.getByLabel("Имя гостя")).toBeVisible();
   await page.getByLabel("Имя гостя").fill(guestName);
   await page.getByLabel("Email гостя").fill(guestEmail);
+  if (guestNote !== undefined) {
+    await page.getByLabel("Заметка").fill(guestNote);
+  }
   await page.getByRole("button", { name: "Далее" }).click();
   await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeVisible();
 }
@@ -168,6 +176,37 @@ test("guest books a free slot and organizer sees the booking", async ({ page }) 
   await expect(page.getByRole("button", { name: SLOT_BUTTON_NAME }).first()).toBeVisible();
 });
 
+test("guest adds a note and organizer sees it with line breaks", async ({ page }) => {
+  const typeTitle = "Заметка";
+  const guestName = "Анна Смирнова";
+  const guestEmail = "anna@example.com";
+  const guestNote = "Обсудить запуск проекта\nВторой вопрос";
+
+  await createMeetingType(page, typeTitle, "Встреча с заметкой", 30);
+  await chooseMeetingType(page, typeTitle);
+  const day = await selectDayWithSlot(page);
+  await page.getByRole("button", { name: `${day.slotTime} UTC`, exact: true }).click();
+  await goToConfirmStep(page, guestName, guestEmail, guestNote);
+
+  await expect(page.getByText("Обсудить запуск проекта")).toBeVisible();
+  await expect(page.getByText("Второй вопрос")).toBeVisible();
+  await page.getByRole("button", { name: "Подтвердить запись" }).click();
+
+  const confirmation = page.getByRole("alert").filter({ hasText: "Бронь подтверждена" });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText("Обсудить запуск проекта");
+  await expect(confirmation).toContainText("Второй вопрос");
+
+  await page.goto("/organizer");
+  await page.getByRole("tab", { name: "Предстоящие встречи" }).click();
+  const bookingRow = page.getByRole("row").filter({ hasText: guestEmail });
+  await expect(bookingRow).toHaveCount(1);
+  await expect(bookingRow).toContainText(guestName);
+  const noteElement = bookingRow.getByText("Обсудить запуск проекта\nВторой вопрос");
+  await expect(noteElement).toBeVisible();
+  expect(await noteElement.textContent()).toBe(guestNote);
+});
+
 test("partial overlap of different durations returns 409 and refreshes slots", async ({
   page,
   context,
@@ -193,7 +232,7 @@ test("partial overlap of different durations returns 409 and refreshes slots", a
     await expect(page.getByRole("alert").filter({ hasText: "Бронь подтверждена" })).toBeVisible();
 
     await pageB.getByRole("button", { name: "10:30 UTC", exact: true }).click();
-    await goToConfirmStep(pageB, "Гость Б", "guest-b@example.com");
+    await goToConfirmStep(pageB, "Гость Б", "guest-b@example.com", "Заметка второго гостя");
     const refreshedSlots = pageB.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
@@ -218,11 +257,13 @@ test("partial overlap of different durations returns 409 and refreshes slots", a
     await pageB.getByRole("button", { name: "Далее" }).click();
     await expect(pageB.getByLabel("Имя гостя")).toHaveValue("Гость Б");
     await expect(pageB.getByLabel("Email гостя")).toHaveValue("guest-b@example.com");
+    await expect(pageB.getByLabel("Заметка")).toHaveValue("Заметка второго гостя");
 
     await pageB.goto("/organizer");
     await pageB.getByRole("tab", { name: "Предстоящие встречи" }).click();
     await expect(pageB.getByRole("row").filter({ hasText: "guest-a@example.com" })).toHaveCount(1);
     await expect(pageB.getByRole("row").filter({ hasText: "guest-b@example.com" })).toHaveCount(0);
+    await expect(pageB.getByText("Заметка второго гостя")).toHaveCount(0);
   } finally {
     await pageB.close();
   }

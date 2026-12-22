@@ -75,6 +75,7 @@ model Booking {
   end: utcDateTime;
   guestName: string;
   guestEmail: string;
+  guestNote?: string;
   createdAt: utcDateTime;
 }
 
@@ -84,6 +85,8 @@ model CreateBookingRequest {
   start: utcDateTime;
   guestName: string;
   guestEmail: string;
+  @maxLength(500)
+  guestNote?: string;
 }
 
 model BookingList {

@@ -853,6 +853,7 @@ describe("Book guest and confirmation steps", () => {
     await user.click(screen.getByRole("button", { name: "Далее" }));
     await user.type(screen.getByLabelText("Имя гостя"), "Иван");
     await user.type(screen.getByLabelText("Email гостя"), "ivan@example.com");
+    fireEvent.change(screen.getByLabelText("Заметка"), { target: { value: "Тема разговора" } });
     await user.click(screen.getByRole("button", { name: "Далее" }));
     await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
 
@@ -874,7 +875,103 @@ describe("Book guest and confirmation steps", () => {
     await user.click(screen.getByRole("button", { name: "Далее" }));
     expect(screen.getByLabelText("Имя гостя")).toHaveValue("Иван");
     expect(screen.getByLabelText("Email гостя")).toHaveValue("ivan@example.com");
+    expect(screen.getByLabelText("Заметка")).toHaveValue("Тема разговора");
     expect(screen.getByText("11:00 UTC – 11:30 UTC")).toBeInTheDocument();
+  });
+
+  it("shows note preview, sends normalized guestNote and shows it in confirmation", async () => {
+    const user = userEvent.setup();
+    mockedCreateBooking.mockResolvedValue({
+      data: { ...BOOKING_1030, guestNote: "Тема разговора\nВторой вопрос" },
+      error: undefined,
+    });
+    await openGuestStep(user);
+
+    const noteInput = screen.getByLabelText("Заметка");
+    expect(noteInput.tagName).toBe("TEXTAREA");
+    await user.type(screen.getByLabelText("Имя гостя"), "Иван Петров");
+    await user.type(screen.getByLabelText("Email гостя"), "ivan@example.com");
+    fireEvent.change(noteInput, {
+      target: { value: "  Тема разговора\r\nВторой вопрос  " },
+    });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === "P" && element.textContent === "Тема разговора\nВторой вопрос",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
+
+    expect(mockedCreateBooking).toHaveBeenCalledWith({
+      body: {
+        meetingTypeId: CONSULTATION.id,
+        start: SLOT_1030.start,
+        guestName: "Иван Петров",
+        guestEmail: "ivan@example.com",
+        guestNote: "Тема разговора\nВторой вопрос",
+      },
+    });
+    expect(await screen.findByText("Бронь подтверждена")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === "P" && element.textContent === "Тема разговора\nВторой вопрос",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("omits guestNote from the request and confirmation when the note is blank", async () => {
+    const user = userEvent.setup();
+    mockedCreateBooking.mockResolvedValue({ data: BOOKING_1030, error: undefined });
+    await openGuestStep(user);
+
+    await user.type(screen.getByLabelText("Имя гостя"), "Иван Петров");
+    await user.type(screen.getByLabelText("Email гостя"), "ivan@example.com");
+    fireEvent.change(screen.getByLabelText("Заметка"), { target: { value: "   \r\n  " } });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+
+    expect(screen.queryByText("   ")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
+
+    expect(mockedCreateBooking).toHaveBeenCalledWith({
+      body: {
+        meetingTypeId: CONSULTATION.id,
+        start: SLOT_1030.start,
+        guestName: "Иван Петров",
+        guestEmail: "ivan@example.com",
+      },
+    });
+  });
+
+  it("validates the note inline and shows a server note validation error on the field", async () => {
+    const user = userEvent.setup();
+    await openGuestStep(user);
+
+    const noteInput = screen.getByLabelText("Заметка");
+    await user.type(screen.getByLabelText("Имя гостя"), "Иван");
+    await user.type(screen.getByLabelText("Email гостя"), "ivan@example.com");
+
+    fireEvent.change(noteInput, { target: { value: "я".repeat(501) } });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    expect(screen.getByText("Заметка не должна превышать 500 символов")).toBeInTheDocument();
+    expect(mockedCreateBooking).not.toHaveBeenCalled();
+
+    fireEvent.change(noteInput, { target: { value: "Текст\tс табуляцией" } });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    expect(screen.getByText("Заметка содержит недопустимые символы")).toBeInTheDocument();
+
+    fireEvent.change(noteInput, { target: { value: "Корректная заметка" } });
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    mockedCreateBooking.mockResolvedValue({
+      data: undefined,
+      error: { code: "VALIDATION_ERROR", message: "Заметка содержит недопустимые символы" },
+    });
+    await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
+
+    expect(await screen.findByText("Заметка содержит недопустимые символы")).toBeInTheDocument();
+    expect(screen.getByLabelText("Заметка")).toHaveValue("Корректная заметка");
   });
 
   it("treats a stale slot error as a conflict and refetches slots", async () => {
@@ -1022,6 +1119,40 @@ describe("Organizer upcoming meetings", () => {
     expect(within(secondRow).getByText("maria@example.com")).toBeInTheDocument();
     expect(within(table).queryAllByRole("button")).toHaveLength(0);
     expect(within(table).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("shows the guest note as literal text with line breaks when present and nothing when absent", async () => {
+    const user = userEvent.setup();
+    const note = "Обсудить запуск\n<b>HTML</b> и *Markdown*";
+    const bookingWithNote: Booking = { ...BOOKING_1030, guestNote: note };
+    mockedListMeetingTypes.mockResolvedValue({
+      data: { items: [CONSULTATION, SECOND_TYPE] },
+      error: undefined,
+    });
+    mockedListBookings.mockResolvedValue({
+      data: { items: [bookingWithNote, BOOKING_LATER] },
+      error: undefined,
+    });
+
+    renderAt("/organizer");
+    await screen.findByText("Разбор задачи");
+    await user.click(screen.getByRole("tab", { name: "Предстоящие встречи" }));
+
+    const table = screen.getByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    const noteElement = within(rows[1]).getByText(
+      (_content, element) => element?.tagName === "P" && element.textContent === note,
+    );
+    expect(noteElement.textContent).toBe(note);
+    expect(noteElement.tagName).not.toBe("B");
+    expect(rows[1].querySelector("b")).toBeNull();
+    expect(noteElement).toHaveStyle({ whiteSpace: "pre-wrap" });
+
+    const secondRow = rows[2];
+    expect(within(secondRow).getByText("Мария")).toBeInTheDocument();
+    expect(within(secondRow).getAllByRole("cell")).toHaveLength(4);
+    expect(within(secondRow).queryByText(note)).not.toBeInTheDocument();
   });
 
   it("shows the empty state and calls listBookings with upcoming=true", async () => {

@@ -227,7 +227,7 @@ func TestValidateGuestInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input, err := domain.ValidateGuestInput(tt.guestName, tt.guestEmail)
+			input, err := domain.ValidateGuestInput(tt.guestName, tt.guestEmail, "")
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("err = nil, want %q", tt.wantErr)
@@ -248,6 +248,83 @@ func TestValidateGuestInput(t *testing.T) {
 			}
 			if input.GuestEmail != tt.wantEmail {
 				t.Fatalf("GuestEmail = %q, want %q", input.GuestEmail, tt.wantEmail)
+			}
+			if input.GuestNote != "" {
+				t.Fatalf("GuestNote = %q, want empty", input.GuestNote)
+			}
+		})
+	}
+}
+
+func TestValidateGuestInputNote(t *testing.T) {
+	tests := []struct {
+		name     string
+		note     string
+		wantErr  string
+		wantNote string
+	}{
+		{
+			name:     "empty note",
+			note:     "",
+			wantNote: "",
+		},
+		{
+			name:     "whitespace only note",
+			note:     " \t\r\n  ",
+			wantNote: "",
+		},
+		{
+			name:     "trims edges and keeps internal spaces and newlines",
+			note:     "  Первая строка\n\nВторая строка  ",
+			wantNote: "Первая строка\n\nВторая строка",
+		},
+		{
+			name:     "normalizes crlf to lf",
+			note:     "Первая\r\nВторая\r\n",
+			wantNote: "Первая\nВторая",
+		},
+		{
+			name:     "length boundary 500 multibyte runes",
+			note:     "  " + strings.Repeat("я", 500) + "  ",
+			wantNote: strings.Repeat("я", 500),
+		},
+		{
+			name:    "length over 500 multibyte runes",
+			note:    strings.Repeat("я", 501),
+			wantErr: domain.MessageGuestNoteTooLong,
+		},
+		{
+			name:    "disallowed control character",
+			note:    "Первая\tВторая",
+			wantErr: domain.MessageGuestNoteInvalid,
+		},
+		{
+			name:    "disallowed control character inside text",
+			note:    "Текст\x00продолжение",
+			wantErr: domain.MessageGuestNoteInvalid,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input, err := domain.ValidateGuestInput("Иван", "ivan@example.com", tt.note)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("err = nil, want %q", tt.wantErr)
+				}
+				if !errors.Is(err, domain.ErrValidation) {
+					t.Fatalf("err = %v, want domain.ErrValidation", err)
+				}
+				if err.Error() != tt.wantErr {
+					t.Fatalf("err = %q, want %q", err.Error(), tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if input.GuestNote != tt.wantNote {
+				t.Fatalf("GuestNote = %q, want %q", input.GuestNote, tt.wantNote)
 			}
 		})
 	}

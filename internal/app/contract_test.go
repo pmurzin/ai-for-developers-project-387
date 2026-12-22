@@ -237,6 +237,50 @@ func TestContractResponseCodesAndBodies(t *testing.T) {
 		"createdAt",
 	)
 
+	withNoteBody := fmt.Sprintf(
+		`{"meetingTypeId":%q,"start":"2026-12-10T12:00:00Z","guestName":"Анна","guestEmail":"anna@example.com","guestNote":"  Тема\r\nВопрос  "}`,
+		shortTypeID,
+	)
+	status, _, payload = rawRequest(t, http.MethodPost, baseURL+"/api/v1/bookings", withNoteBody)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /api/v1/bookings with note status = %d, want 201: %s", status, payload)
+	}
+	bookingWithNote := rawJSONObject(t, payload)
+	assertExactKeys(t, bookingWithNote,
+		"id",
+		"meetingTypeId",
+		"meetingTypeTitle",
+		"start",
+		"end",
+		"guestName",
+		"guestEmail",
+		"guestNote",
+		"createdAt",
+	)
+	if bookingWithNote["guestNote"] != "Тема\nВопрос" {
+		t.Fatalf("guestNote = %v, want normalized note", bookingWithNote["guestNote"])
+	}
+
+	blankNoteBody := fmt.Sprintf(
+		`{"meetingTypeId":%q,"start":"2026-12-10T12:30:00Z","guestName":"Ольга","guestEmail":"olga@example.com","guestNote":"   "}`,
+		shortTypeID,
+	)
+	status, _, payload = rawRequest(t, http.MethodPost, baseURL+"/api/v1/bookings", blankNoteBody)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /api/v1/bookings with blank note status = %d, want 201: %s", status, payload)
+	}
+	bookingWithBlankNote := rawJSONObject(t, payload)
+	assertExactKeys(t, bookingWithBlankNote,
+		"id",
+		"meetingTypeId",
+		"meetingTypeTitle",
+		"start",
+		"end",
+		"guestName",
+		"guestEmail",
+		"createdAt",
+	)
+
 	status, _, payload = rawRequest(t, http.MethodPost, baseURL+"/api/v1/bookings", `{`)
 	assertRawAPIError(t, status, http.StatusBadRequest, payload, "VALIDATION_ERROR", "Некорректное тело запроса")
 

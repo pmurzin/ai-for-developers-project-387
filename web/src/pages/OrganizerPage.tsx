@@ -390,7 +390,24 @@ export function OrganizerPage() {
                               {booking.meetingTypeTitle}
                             </Badge>
                           </Table.Td>
-                          <Table.Td>{booking.guestName}</Table.Td>
+                          <Table.Td>
+                            <Stack gap={4}>
+                              <Text>{booking.guestName}</Text>
+                              {booking.guestNote ? (
+                                <Text
+                                  size="sm"
+                                  c="dimmed"
+                                  style={{
+                                    whiteSpace: "pre-wrap",
+                                    overflowWrap: "anywhere",
+                                    maxWidth: "24rem",
+                                  }}
+                                >
+                                  {booking.guestNote}
+                                </Text>
+                              ) : null}
+                            </Stack>
+                          </Table.Td>
                           <Table.Td>{booking.guestEmail}</Table.Td>
                         </Table.Tr>
                       ))}

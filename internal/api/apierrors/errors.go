@@ -61,6 +61,13 @@ func mapRequestValidationError(err *ogenerrors.DecodeRequestError) (mappedError,
 		message = domain.MessageGuestNameRequired
 	case "guestEmail":
 		message = domain.MessageGuestEmailRequired
+	case "guestNote":
+		var maxLengthErr *validate.MaxLengthError
+		if errors.As(field.Error, &maxLengthErr) {
+			message = domain.MessageGuestNoteTooLong
+		} else {
+			message = domain.MessageGuestNoteInvalid
+		}
 	default:
 		return mappedError{}, false
 	}

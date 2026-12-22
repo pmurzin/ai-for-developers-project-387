@@ -66,6 +66,12 @@ func createBookingRequest(meetingTypeID uuid.UUID, start time.Time, name, email 
 	}
 }
 
+func createBookingRequestWithNote(meetingTypeID uuid.UUID, start time.Time, name, email, note string) *api.CreateBookingRequest {
+	req := createBookingRequest(meetingTypeID, start, name, email)
+	req.GuestNote = api.NewOptString(note)
+	return req
+}
+
 func bookSlot(t *testing.T, client *api.Client, meetingTypeID uuid.UUID, start time.Time, name, email string) *api.Booking {
 	t.Helper()
 	res, err := client.CreateBooking(context.Background(), createBookingRequest(meetingTypeID, start, name, email))
@@ -640,6 +646,94 @@ func TestCreateBookingConcurrentSameSlot(t *testing.T) {
 	if !bookings[0].Start.Equal(start) || !bookings[0].End.Equal(start.Add(30*time.Minute)) {
 		t.Fatalf("stored interval = %v-%v, want 10:00-10:30", bookings[0].Start, bookings[0].End)
 	}
+}
+
+func TestCreateBookingGuestNote(t *testing.T) {
+	server := newRealServer(t)
+	client := newClient(t, server)
+	meetingType := createMeetingTypeForBooking(t, client, "Консультация", 30)
+	start := time.Date(2026, time.December, 10, 10, 0, 0, 0, time.UTC)
+
+	t.Run("note is normalized and persisted", func(t *testing.T) {
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, start, "Иван", "ivan@example.com", "  Обсудить запуск\r\nВопросы  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != "Обсудить запуск\nВопросы" {
+			t.Fatalf("GuestNote = %+v, want normalized note", created.GuestNote)
+		}
+
+		upcoming := listBookings(t, client, boolPtr(true))
+		if len(upcoming) != 1 || !upcoming[0].GuestNote.Set || upcoming[0].GuestNote.Value != "Обсудить запуск\nВопросы" {
+			t.Fatalf("upcoming = %+v, want booking with normalized note", upcoming)
+		}
+	})
+
+	t.Run("blank note is absent", func(t *testing.T) {
+		blankStart := time.Date(2026, time.December, 10, 11, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, blankStart, "Мария", "maria@example.com", "  \r\n  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if created.GuestNote.Set {
+			t.Fatalf("GuestNote = %+v, want absent", created.GuestNote)
+		}
+	})
+
+	t.Run("invalid note is rejected without booking", func(t *testing.T) {
+		invalidStart := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+		tests := []struct {
+			name    string
+			note    string
+			message string
+		}{
+			{name: "too long", note: strings.Repeat("я", 501), message: "Заметка не должна превышать 500 символов"},
+			{name: "control character", note: "Первая\tВторая", message: "Заметка содержит недопустимые символы"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+					meetingType.ID, invalidStart, "Пётр", "petr@example.com", tt.note,
+				))
+				if err != nil {
+					t.Fatalf("CreateBooking: %v", err)
+				}
+				assertBookingAPIError(t, res, http.StatusBadRequest, api.ErrorCodeVALIDATIONERROR, tt.message)
+			})
+		}
+	})
+
+	t.Run("conflict with note does not create second booking", func(t *testing.T) {
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, start, "Второй", "second@example.com", "Вторая заметка",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		assertBookingAPIError(t, res, http.StatusConflict, api.ErrorCodeSLOTTAKEN, "Выбранное время уже занято")
+
+		upcoming := listBookings(t, client, boolPtr(true))
+		if len(upcoming) != 2 {
+			t.Fatalf("len(upcoming) = %d, want 2 (only valid bookings)", len(upcoming))
+		}
+		for _, booking := range upcoming {
+			if booking.GuestNote.Set && booking.GuestNote.Value == "Вторая заметка" {
+				t.Fatalf("conflicting note was stored: %+v", booking)
+			}
+		}
+	})
 }
 
 func TestListBookingsUpcomingAndSorting(t *testing.T) {
