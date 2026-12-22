@@ -1,5 +1,9 @@
 name: opencode
 
+# Заголовок запуска с номером issue или PR нужен, чтобы считать попытки PR
+# по истории запусков воркфлоу, включая run_attempt после Re-run.
+run-name: opencode #${{ github.event.issue.number || github.event.pull_request.number }}
+
 # Агент отвечает на команды /oc и /opencode в issue и pull request.
 # Запускает его только владелец репозитория; комментарии ботов и остальных
 # пользователей завершают задание до шага с секретами.
@@ -12,6 +16,12 @@ on:
     types: [created]
 
 permissions: {}
+
+# Предел допущенных запросов человека на один pull request. Каждый комментарий
+# /oc, отмена, таймаут и Re-run расходуют попытку. Счётчик хранится в истории
+# запусков Actions, которую токен агента не может переписать.
+env:
+  OPENCODE_PR_ATTEMPTS_LIMIT: "3"
 
 concurrency:
   group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
@@ -27,42 +37,82 @@ jobs:
        contains(github.event.comment.body, ' /oc') ||
        contains(github.event.comment.body, ' /opencode'))
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write
       pull-requests: write
+      actions: read
     steps:
+      - name: Check PR attempt budget
+        id: budget
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          IS_PR: ${{ github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request != null }}
+        run: |
+          set -euo pipefail
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
+          echo "used=0" >> "$GITHUB_OUTPUT"
+          if [ "$IS_PR" != "true" ]; then
+            exit 0
+          fi
+          limit="$OPENCODE_PR_ATTEMPTS_LIMIT"
+          previous="$(gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/opencode.yml/runs?per_page=100" \
+            | jq -r --arg title "opencode #$NUMBER" --arg current "$GITHUB_RUN_ID" \
+              '[.[][] | select(.display_title == $title and (.id | tostring) != $current) | .run_attempt] | add // 0')"
+          used=$((previous + GITHUB_RUN_ATTEMPT))
+          echo "used=$used" >> "$GITHUB_OUTPUT"
+          if [ "$used" -gt "$limit" ]; then
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            echo "reason=limit_exhausted" >> "$GITHUB_OUTPUT"
+            echo "Бюджет PR исчерпан: $used попыток при лимите $limit" >&2
+          fi
+
       # Ветку и PR агент отправляет токеном из AGENT_GITHUB_TOKEN, поэтому на
       # его PR запускаются CI и авторевью. Комментарии идут через GITHUB_TOKEN.
       - name: Checkout repository
+        id: checkout
+        if: steps.budget.outputs.allowed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Setup Node
+        id: setup_node
+        if: steps.budget.outputs.allowed == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
 
       - name: Install OpenCode
+        id: install_opencode
+        if: steps.budget.outputs.allowed == 'true'
         timeout-minutes: 2
         # CLI агента это инструмент раннера, а не зависимость приложения,
         # поэтому он ставится глобально с закреплённой версией, как в уроках.
         run: npm install --global @opencode/cli@2.6.6 # arbitre ignore=adhoc-packages
 
       - name: Install skills
+        id: install_skills
+        if: steps.budget.outputs.allowed == 'true'
         timeout-minutes: 2
         # Раннер начинает с чистого окружения, поэтому скиллы первого проекта
         # ставятся в ~/.agents/skills так же, как на локальной машине.
         run: npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
 
       - name: Configure git author
+        id: configure_git
+        if: steps.budget.outputs.allowed == 'true'
         run: |
           git config --global user.name "opencode-agent"
           git config --global user.email "opencode-agent@users.noreply.github.com"
 
       - name: Run OpenCode
-        timeout-minutes: 7
+        id: agent
+        if: steps.budget.outputs.allowed == 'true'
+        timeout-minutes: 8
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           # Комментарии идут через GITHUB_TOKEN: события от него не запускают
@@ -74,6 +124,13 @@ jobs:
           # На раннере некому ответить на вопрос агента.
           OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
         run: |
+          set -euo pipefail
+          if [ -z "${OPENCODE_API_KEY:-}" ]; then
+            echo "infra" > "$RUNNER_TEMP/opencode-reason"
+            echo "OPENCODE_API_KEY is missing" >&2
+            exit 1
+          fi
+          set +e
           timeout -k 10s 420s opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "
             You are the coding agent of the repository $GITHUB_REPOSITORY, started by GitHub Actions.
             A trusted human commented on issue or pull request #$NUMBER. The comment is your task.
@@ -89,3 +146,60 @@ jobs:
             Comment:
             $COMMENT_BODY
           " < /dev/null
+          status=$?
+          set -e
+          case "$status" in
+            0) ;;
+            124|137) echo "timeout" > "$RUNNER_TEMP/opencode-reason" ;;
+            *) echo "agent_failed" > "$RUNNER_TEMP/opencode-reason" ;;
+          esac
+          exit "$status"
+
+      - name: Publish agent outcome
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUDGET_ALLOWED: ${{ steps.budget.outputs.allowed }}
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          SETUP_NODE_OUTCOME: ${{ steps.setup_node.outcome }}
+          INSTALL_OPENCODE_OUTCOME: ${{ steps.install_opencode.outcome }}
+          INSTALL_SKILLS_OUTCOME: ${{ steps.install_skills.outcome }}
+          CONFIGURE_GIT_OUTCOME: ${{ steps.configure_git.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$AGENT_OUTCOME" = "success" ]; then
+            exit 0
+          fi
+          reason=""
+          if [ "$BUDGET_ALLOWED" != "true" ]; then
+            reason="limit_exhausted"
+          elif [ -f "$RUNNER_TEMP/opencode-reason" ]; then
+            reason="$(cat "$RUNNER_TEMP/opencode-reason")"
+          elif [ "$CHECKOUT_OUTCOME" != "success" ] ||
+               [ "$SETUP_NODE_OUTCOME" != "success" ] ||
+               [ "$INSTALL_OPENCODE_OUTCOME" != "success" ] ||
+               [ "$INSTALL_SKILLS_OUTCOME" != "success" ] ||
+               [ "$CONFIGURE_GIT_OUTCOME" != "success" ]; then
+            reason="infra"
+          else
+            reason="agent_failed"
+          fi
+          case "$reason" in
+            limit_exhausted) description="Исчерпан предел запусков на PR";;
+            timeout) description="Вызов агента остановлен по тайм-ауту";;
+            infra) description="Сбой подготовки инструмента или отсутствует ключ модели";;
+            agent_failed) description="Ошибка агента";;
+            *) description="Неопределённая причина, проверьте логи запуска";;
+          esac
+          {
+            echo "## Статус: нужен человек"
+            echo
+            echo "- Причина: \`$reason\` — $description"
+            echo "- Последний SHA: \`$HEAD_SHA\`"
+            echo "- Логи запуска: $RUN_URL"
+          } > "$RUNNER_TEMP/opencode-report.md"
+          gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/opencode-report.md"
