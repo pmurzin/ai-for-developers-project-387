@@ -2,7 +2,7 @@ name: opencode
 
 # Заголовок запуска с номером issue или PR нужен, чтобы считать попытки PR
 # по истории запусков воркфлоу, включая run_attempt после Re-run.
-run-name: opencode #${{ github.event.issue.number || github.event.pull_request.number }}
+run-name: "opencode #${{ github.event.issue.number || github.event.pull_request.number }}"
 
 # Агент отвечает на команды /oc и /opencode в issue и pull request.
 # Запускает его только владелец репозитория; комментарии ботов и остальных
@@ -61,7 +61,7 @@ jobs:
           previous="$(gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/actions/workflows/opencode.yml/runs?per_page=100" \
             | jq -r --arg title "opencode #$NUMBER" --arg current "$GITHUB_RUN_ID" \
-              '[.[][] | select(.display_title == $title and (.id | tostring) != $current) | .run_attempt] | add // 0')"
+              '[.[][] | select(.display_title == $title and (.id | tostring) != $current and .conclusion != "skipped") | .run_attempt] | add // 0')"
           used=$((previous + GITHUB_RUN_ATTEMPT))
           echo "used=$used" >> "$GITHUB_OUTPUT"
           if [ "$used" -gt "$limit" ]; then
@@ -159,6 +159,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
