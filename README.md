@@ -300,12 +300,15 @@ mise run api:check
 
 ```text
 .
-├── .github/workflows/
-│   ├── ci.yml                # mise run check и Docker smoke на каждый push
-│   ├── opencode.yml          # агент OpenCode по командам /oc и /opencode в issue и PR
-│   ├── opencode-triage.yml   # автотриаж новых issue: метки и комментарий без изменений кода
-│   ├── release-please.yml    # release PR, CHANGELOG.md, тег и GitHub Release на push в main
-│   └── hexlet-check.yml      # автоматические тесты Хекслета, не изменяется
+├── .github/
+│   ├── pull_request_template.md  # шаблон PR: проверки, риск, способ отката
+│   └── workflows/
+│       ├── ci.yml                # проверки, браузерный артефакт с head SHA PR и Docker smoke
+│       ├── opencode.yml          # агент /oc в issue и PR с пределом запусков на PR
+│       ├── opencode-review.yml   # независимое авторевью PR по критериям REVIEW.md
+│       ├── opencode-triage.yml   # автотриаж новых issue: метки и комментарий без изменений кода
+│       ├── release-please.yml    # release PR, CHANGELOG.md, тег и GitHub Release на push в main
+│       └── hexlet-check.yml      # автоматические тесты Хекслета, не изменяется
 ├── api/                      # TypeSpec-контракт
 ├── openapi/
 │   ├── embed.go              # //go:embed openapi.yaml для /openapi.yaml
@@ -343,6 +346,7 @@ mise run api:check
 ├── mise.toml / mise.lock
 ├── hk.pkl
 ├── GLOSSARY.md               # глоссарий доменных терминов
+├── REVIEW.md                 # критерии ревью календаря и бронирования для авторевью
 ├── docs/
 │   ├── agents/               # инструкции для агентов
 │   ├── adr/                  # архитектурные решения
@@ -523,11 +527,14 @@ mise run build
 
 ## CI и Git-хуки
 
-`.github/workflows/ci.yml` запускается на каждый push:
+`.github/workflows/ci.yml` запускается на push в `main` и на события `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`), поэтому тесты и линтер автоматически проверяют каждый PR:
 
 - job `check` устанавливает инструменты через `mise-action`, выполняет `npm ci`, устанавливает Chromium с системными зависимостями (`npx playwright install --with-deps chromium`) и запускает `mise run check`;
+- job `browser` выполняется только на PR из веток этого репозитория и без секрета модели: checkout идёт из точного `github.event.pull_request.head.sha`, `git rev-parse HEAD` записывается в `browser-artifact/result.txt` вместе с результатом прогона, Playwright запускается с `PLAYWRIGHT_TRACE=on` (trace сохраняется и для успешного прогона), а `test-results` и `result.txt` выгружаются артефактом `browser-check-<sha>-<attempt>` на 14 дней. После нового push старый артефакт остаётся свидетельством прежней версии, поэтому перед мержем SHA артефакта сверяют с текущим head PR;
 - job `docker` собирает образ и выполняет `mise run docker:smoke`;
 - action-ы закреплены по полным SHA.
+
+Для защиты перехода к мержу в настройках репозитория `main` защищён правилом с обязательной успешной проверкой CI (`check`). Репозиторий публичный, поэтому защита ветки доступна; если правила недоступны, ограничение фиксируется в PR и статусы проверок сверяются вручную перед мержем.
 
 `.github/workflows/release-please.yml` запускается на push в `main` и использует `googleapis/release-please-action` v5.0.4 (закреплён по SHA) в basic-режиме с `release-type: go`, `token: secrets.GITHUB_TOKEN` и permissions `contents: write`, `issues: write`, `pull-requests: write`. Конфиги manifest-режима и version-файл не нужны: action создаёт release PR с корневым `CHANGELOG.md`, а после его merge — git-тег и GitHub Release. В changelog попадают видимые типы коммитов (`feat`, `fix`, `perf`, `revert`) и breaking changes; скрытые (`docs`, `chore`, `ci`, `test`, `style`, `build`) без breaking change релиз не инициируют. Для работы workflow в настройках репозитория включено «Allow GitHub Actions to create and approve pull requests»; PR-события от `GITHUB_TOKEN` могут требовать ручного одобрения workflow run. Docker-образ в registry не публикуется, `info.version` OpenAPI остаётся ручным.
 
@@ -546,9 +553,23 @@ mise run build
 
 Воркфлоу ставит Node 24, OpenCode CLI закреплённой версии `@opencode/cli@2.6.6` и скиллы `mattpocock/skills` в `~/.agents/skills` (`to-spec`, `to-tickets`, `implement-spec` и другие). Настройки трекера и домена агент читает из `AGENTS.md` и `docs/agents/` в checkout. Модель — `opencode/deepseek-v4.1-flash`; ключ лежит в секрете `OPENCODE_API_KEY`. Отличие от локального запуска: на раннере агент работает в чистом окружении, поэтому скиллы устанавливаются в воркфлоу, а не берутся с машины разработчика.
 
-Задание получает права `contents: read`, `issues: write`, `pull-requests: write`. Комментарии и issue агент публикует через `GITHUB_TOKEN` (`GH_TOKEN`), поэтому его ответ не запускает воркфлоу повторно. Ветки, коммиты и PR уходят через fine-grained токен `AGENT_GITHUB_TOKEN` с правами только на Contents и Pull requests; `git push` использует его же через `actions/checkout`, а PR создаётся командой `GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create`. Коммиты подписаны `opencode-agent`, push и PR идут от владельца токена. У задания тайм-аут 12 минут, у шага агента 7 минут, а `concurrency` группирует запуски по номеру issue или PR и не отменяет уже идущий запуск. Вопросы агента запрещены через `OPENCODE_CONFIG_CONTENT`; `opencode.json` запрещает файловым инструментам выходить за пределы репозитория, кроме `~/.agents/skills/*`, откуда загружаются скиллы (оболочку это правило не ограничивает).
+Задание получает права `contents: read`, `issues: write`, `pull-requests: write`, `actions: read`. Комментарии и issue агент публикует через `GITHUB_TOKEN` (`GH_TOKEN`), поэтому его ответ не запускает воркфлоу повторно. Ветки, коммиты и PR уходят через fine-grained токен `AGENT_GITHUB_TOKEN` с правами только на Contents и Pull requests; `git push` использует его же через `actions/checkout`, а PR создаётся командой `GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create`. Коммиты подписаны `opencode-agent`, push и PR идут от владельца токена. У задания тайм-аут 15 минут, у шага агента 8 минут и внешний `timeout` 420 секунд, а `concurrency` группирует запуски по номеру issue или PR и не отменяет уже идущий запуск. Вопросы агента запрещены через `OPENCODE_CONFIG_CONTENT`; `opencode.json` запрещает файловым инструментам выходить за пределы репозитория, кроме `~/.agents/skills/*`, откуда загружаются скиллы (оболочку это правило не ограничивает).
+
+Предел запусков на PR задан переменной `OPENCODE_PR_ATTEMPTS_LIMIT: "3"` и проверяется шагом `Check PR attempt budget` до шага модели. Шаг читает историю запусков воркфлоу `opencode.yml` через Actions API токеном `GITHUB_TOKEN` с правом `actions: read` и суммирует `run_attempt` запусков с заголовком `opencode #<номер PR>`, которые не были пропущены условием задания (обычные комментарии без `/oc` и комментарии не от владельца), включая текущую попытку. Так считаются и общие комментарии (`issue_comment`), и комментарии к строке diff (`pull_request_review_comment`), а отмена, таймаут и Re-run расходуют попытку, потому что `run_attempt` увеличивается. Токен агента не имеет права писать в Actions и не может удалить историю запусков; текст комментария источником правды не является. При превышении лимита шаг модели, checkout и установка инструментов пропускаются. После остановки агента отдельный шаг `Publish agent outcome` без модели публикует комментарий со статусом «нужен человек», причиной (`limit_exhausted`, `timeout`, `infra`, `agent_failed` или неопределённая причина), последним SHA и ссылкой на логи запуска. Команды `/oc` в обычных issue лимитом не ограничиваются.
 
 Результаты: ответ появляется комментарием в issue или PR, а прогон — в Actions на странице [workflow `opencode`](https://github.com/pmurzin/ai-for-developers-project-387/actions/workflows/opencode.yml). Если агент меняет код, он открывает PR, и на него запускаются обычные CI и авторевью.
+
+#### Независимое авторевью pull request
+
+`.github/workflows/opencode-review.yml` запускается на `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`) и не использует `pull_request_target`. Задание `review` выполняется только для нечерновых PR, созданных владельцем репозитория от имени пользователя, из веток этого же репозитория (`head.repo.full_name == github.repository`); PR из недоверенных форков не получают секрет модели. Авторевью не отключается фильтром авторов с типом `Bot`, потому что PR агента создаётся токеном `AGENT_GITHUB_TOKEN` от имени владельца. `concurrency` группирует запуски по номеру PR с `cancel-in-progress: true`, поэтому устаревшее ревью отменяется, а тайм-ауты задания и шага ревью заданы с запасом (20 и 12 минут).
+
+Задание `review` имеет права только на чтение: `contents: read`, `issues: read`, `actions: read`, `checks: read`, `statuses: read`, `pull-requests: read`. Оно делает checkout head PR без сохранённых credentials, ставит `@opencode/cli@2.6.6` и запускает `opencode run` с моделью `opencode/deepseek-v4.1-flash`. Критерии из `REVIEW.md` явно подставляются в запрос ревьюеру. Правила прав в `OPENCODE_CONFIG_CONTENT` запрещают правки файлов, вопросы, webfetch/websearch и всю оболочку, кроме чтения: `gh pr view`, `gh pr diff`, `gh pr checks`, `gh issue view`, `gh run view`, `gh api repos/*` (включая `--paginate`), `git diff`, `git log`, `git show`, `git status`. Составные команды OpenCode проверяет по частям, поэтому в запросе ревьюеру запрещены конвейеры и цепочки команд. Ревьюер читает описание PR со ссылками на исходное обращение, спецификацию и согласование человеком, diff, комментарии/ревью и результаты CI, отмечает пробелы, если ссылки недоступны или изменение выходит за согласованный объём, и не меняет код. Каждое замечание содержит файл, строку, условие ошибки и последствие; при отсутствии подтверждённых дефектов ревьюер сообщает об этом прямо; форматирование не комментируется. Текст ревью выгружается артефактом, а отдельное задание `publish` с правами `actions: read` и `pull-requests: write` публикует его комментарием `gh pr comment` от `GITHUB_TOKEN` с указанием проверенного SHA. Комментарий авторевью не запускает агента исправлений: правку запускает только команда человека `/oc`.
+
+#### Шаблон PR, критерии ревью и защита мержа
+
+`.github/pull_request_template.md` требует заполнить связь с обращением, спецификацией, тикетами и согласованием, `Closes #N`, проверки (команды, ссылки на прогоны, SHA), риск и обоснование глубины проверки по последствиям ошибки, а не по числу строк, и способ отката в Git с проверкой восстановления поведения; если затронуты данные, отдельно отмечается, достаточно ли отмены кода. `REVIEW.md` хранит критерии календаря и бронирования для ревьюера: слоты и окно записи, пересечения, `409 SLOT_TAKEN`, независимость заметки гостя от занятости слота, предстоящие встречи.
+
+В настройках репозитория включено «Allow GitHub Actions to create and approve pull requests», а `main` защищён обязательной проверкой CI; решение о мерже остаётся за человеком. Коммиты демонстрационного цикла и агента следуют Conventional Commits, чтобы после мержа release-please собрал или обновил release PR.
 
 #### Автотриаж новых issue
 

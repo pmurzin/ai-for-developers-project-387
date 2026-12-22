@@ -2,12 +2,16 @@ name: CI
 
 on:
   push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +24,52 @@ jobs:
       - run: npm ci
       - run: mise exec -- npx playwright install --with-deps chromium
       - run: mise run check
+
+  browser:
+    # Проверка работающей версии из точного head SHA PR в отдельном задании
+    # без секрета модели. Артефакт с trace и результатом сверяется с head PR.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: npm ci
+      - run: mise exec -- npx playwright install --with-deps chromium
+      - name: Run browser E2E from PR head
+        id: e2e
+        env:
+          PLAYWRIGHT_TRACE: "on"
+        run: mise run e2e
+      - name: Collect browser artifact
+        if: always()
+        env:
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p browser-artifact
+          actual_sha="$(git rev-parse HEAD)"
+          {
+            echo "head_sha: $PR_HEAD_SHA"
+            echo "checked_out_sha: $actual_sha"
+            echo "result: $E2E_OUTCOME"
+          } > browser-artifact/result.txt
+          if [ -d test-results ]; then
+            cp -R test-results browser-artifact/test-results
+          fi
+          cat browser-artifact/result.txt
+      - name: Upload browser artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-check-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: browser-artifact
+          retention-days: 14
+          if-no-files-found: error
 
   docker:
     runs-on: ubuntu-latest

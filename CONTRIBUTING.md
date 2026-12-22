@@ -51,7 +51,7 @@ Vite проксирует `/api`, `/docs`, `/openapi.yaml` и `/healthz` на `h
 | `mise run docker:smoke` | Собирает образ, запускает контейнер с `PORT=10000` и проверяет `/healthz`, `/`, `/docs`, `/openapi.yaml` и Docker healthcheck |
 | `mise run hooks:install` | Устанавливает Git-хуки `hk` (`hk install --mise`) |
 
-`mise run check` — обязательная проверка перед завершением задачи. Она же запускается в CI на каждый push.
+`mise run check` — обязательная проверка перед завершением задачи. Она же запускается в CI на push в `main` и на pull request.
 
 ## Контракт и генерация
 
@@ -110,9 +110,10 @@ docs: describe mise workflow
 
 ## CI
 
-`.github/workflows/ci.yml` запускается на каждый push и содержит два job-а:
+`.github/workflows/ci.yml` запускается на push в `main` и на `pull_request` и содержит три job-а:
 
 - `check` — `npm ci`, установка Chromium с системными зависимостями (`npx playwright install --with-deps chromium`) и `mise run check`;
+- `browser` — на PR из веток этого репозитория проверяет точный `head.sha` без секрета модели и выгружает Playwright trace и `result.txt` с SHA артефактом;
 - `docker` — `mise run docker:smoke`.
 
 `mise-action` устанавливает инструменты из `mise.toml`; action-ы закреплены по полным SHA. `.github/workflows/hexlet-check.yml` не изменяется.

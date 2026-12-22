@@ -13,8 +13,8 @@ export default defineConfig({
   outputDir: "test-results",
   use: {
     baseURL,
-    trace: "retain-on-failure",
-    screenshot: "only-on-failure",
+    trace: process.env.PLAYWRIGHT_TRACE === "on" ? "on" : "retain-on-failure",
+    screenshot: process.env.PLAYWRIGHT_TRACE === "on" ? "on" : "only-on-failure",
   },
   projects: [
     {
