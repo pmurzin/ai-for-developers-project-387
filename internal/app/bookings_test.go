@@ -715,7 +715,59 @@ func TestCreateBookingGuestNote(t *testing.T) {
 		}
 	})
 
+	t.Run("length limit applies after trimming and line ending normalization", func(t *testing.T) {
+		boundaryStart := time.Date(2026, time.December, 10, 13, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, boundaryStart, "Ольга", "olga@example.com", "  "+strings.Repeat("я", 500)+"  ",
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != strings.Repeat("я", 500) {
+			t.Fatalf("GuestNote = %+v, want trimmed 500-rune note", created.GuestNote)
+		}
+
+		crlfStart := time.Date(2026, time.December, 10, 13, 30, 0, 0, time.UTC)
+		crlfNote := strings.Repeat("а\r\n", 250)
+		wantCRLFNote := strings.TrimSpace(strings.ReplaceAll(crlfNote, "\r\n", "\n"))
+		res, err = client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, crlfStart, "Павел", "pavel@example.com", crlfNote,
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok = res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if !created.GuestNote.Set || created.GuestNote.Value != wantCRLFNote {
+			t.Fatalf("GuestNote = %+v, want normalized CRLF note", created.GuestNote)
+		}
+	})
+
+	t.Run("whitespace-only note longer than 500 is absent", func(t *testing.T) {
+		blankStart := time.Date(2026, time.December, 10, 14, 0, 0, 0, time.UTC)
+		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
+			meetingType.ID, blankStart, "Светлана", "svetlana@example.com", strings.Repeat(" ", 600),
+		))
+		if err != nil {
+			t.Fatalf("CreateBooking: %v", err)
+		}
+		created, ok := res.(*api.Booking)
+		if !ok {
+			t.Fatalf("response = %T, want *api.Booking", res)
+		}
+		if created.GuestNote.Set {
+			t.Fatalf("GuestNote = %+v, want absent", created.GuestNote)
+		}
+	})
+
 	t.Run("conflict with note does not create second booking", func(t *testing.T) {
+		before := len(listBookings(t, client, boolPtr(true)))
 		res, err := client.CreateBooking(context.Background(), createBookingRequestWithNote(
 			meetingType.ID, start, "Второй", "second@example.com", "Вторая заметка",
 		))
@@ -725,8 +777,8 @@ func TestCreateBookingGuestNote(t *testing.T) {
 		assertBookingAPIError(t, res, http.StatusConflict, api.ErrorCodeSLOTTAKEN, "Выбранное время уже занято")
 
 		upcoming := listBookings(t, client, boolPtr(true))
-		if len(upcoming) != 2 {
-			t.Fatalf("len(upcoming) = %d, want 2 (only valid bookings)", len(upcoming))
+		if len(upcoming) != before {
+			t.Fatalf("len(upcoming) = %d, want %d (only valid bookings)", len(upcoming), before)
 		}
 		for _, booking := range upcoming {
 			if booking.GuestNote.Set && booking.GuestNote.Value == "Вторая заметка" {

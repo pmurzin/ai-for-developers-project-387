@@ -87,6 +87,13 @@ func ValidateMeetingTypeInput(title, description string, durationMinutes int) (M
 	}, nil
 }
 
+// NormalizeGuestNote trims edge whitespace and normalizes line endings to \n.
+func NormalizeGuestNote(note string) string {
+	note = strings.TrimSpace(note)
+	note = strings.ReplaceAll(note, "\r\n", "\n")
+	return strings.ReplaceAll(note, "\r", "\n")
+}
+
 // GuestInput is a validated and normalized guest input.
 type GuestInput struct {
 	GuestName  string
@@ -125,9 +132,7 @@ func ValidateGuestInput(guestName, guestEmail, guestNote string) (GuestInput, er
 		return GuestInput{}, NewValidationError(MessageGuestEmailInvalid)
 	}
 
-	note := strings.TrimSpace(guestNote)
-	note = strings.ReplaceAll(note, "\r\n", "\n")
-	note = strings.ReplaceAll(note, "\r", "\n")
+	note := NormalizeGuestNote(guestNote)
 	if utf8.RuneCountInString(note) > MaxGuestNoteRunes {
 		return GuestInput{}, NewValidationError(MessageGuestNoteTooLong)
 	}
